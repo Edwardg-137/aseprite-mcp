@@ -8,11 +8,16 @@
 mod config;
 mod error;
 mod lock;
+mod lua;
 mod runner;
 
 pub use config::{DEFAULT_TIMEOUT, RunnerConfig, parse_timeout, resolve_binary, timeout_from_env};
 pub use error::BatchError;
 pub use lock::{FileLockGuard, FileLockMap, canonical_sprite_key};
+pub use lua::{
+    FIND_LAYER, HSL, ISOLATE_LAYER, LuaRegion, NORMALIZE_CEL, PSET, drawing_prelude, lua_escape,
+    lua_quote, validate_sprite_path, wrap_in_transaction, wrap_native_command,
+};
 pub use runner::{
     AsepriteRunner, CapturedOutput, CommandOutput, ProcessSpawner, TokioSpawner, interpret_output,
     script_error_message,

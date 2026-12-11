@@ -27,6 +27,14 @@ pub enum BatchError {
     #[error("{message}")]
     Script { message: String },
 
+    /// La ruta del sprite está vacía.
+    #[error("La ruta del sprite no puede estar vacía")]
+    EmptyPath,
+
+    /// La ruta contiene un segmento `..`.
+    #[error("Ruta rechazada por seguridad (contiene '..'): '{path}'")]
+    PathTraversal { path: String },
+
     /// No se pudo crear el proceso (permisos, ejecutable ilegible, etc.).
     #[error("No se pudo ejecutar Aseprite: {0}")]
     Spawn(String),
