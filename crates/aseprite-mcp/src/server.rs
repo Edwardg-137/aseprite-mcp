@@ -42,6 +42,10 @@ Animación:
 - `set_tag` crea, actualiza o borra una etiqueta. `place_cel` mueve un cel, cambia su opacidad, lo crea o lo borra. `offset_cels` suma un desplazamiento.
 - `tween_cels` deja la posición, la opacidad o la escala en el valor interpolado. `oscillate_cels` suma una onda a la posición actual.
 
+Tilemaps y slices:
+- `create_tilemap` crea una capa de tiles y fija la rejilla. `edit_tiles` pinta un tile del tileset (`paint`) o coloca índices en el mapa (`place`). `get_tilemap` lee el tamaño y una celda en memoria.
+- `set_slice` crea o actualiza un slice, su centro de 9-patch y su pivote, o lo borra. `list_slices` los enumera en memoria.
+
 Flujo de inspección recomendado:
 - Usa `get_sprite_info` para conocer tamaño, capas, duraciones, tags, slices y bounding boxes (`include_bounds=true`).
 - Usa `view_sprite` para inspeccionar visualmente los frames con cuadrícula, reglas de coordenadas y onion-skin opcional.
@@ -76,7 +80,8 @@ impl AsepriteMcpServer {
             + Self::draw_router()
             + Self::transform_router()
             + Self::palette_router()
-            + Self::animation_router();
+            + Self::animation_router()
+            + Self::tiles_router();
         Self {
             tool_router,
             batch: Arc::new(BatchEngine::session()),

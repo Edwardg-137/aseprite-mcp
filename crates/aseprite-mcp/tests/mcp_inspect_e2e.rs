@@ -132,6 +132,11 @@ async fn servidor_mcp_lista_y_ejecuta_las_siete_herramientas_de_inspeccion() {
         "offset_cels",
         "tween_cels",
         "oscillate_cels",
+        "create_tilemap",
+        "edit_tiles",
+        "get_tilemap",
+        "set_slice",
+        "list_slices",
     ]
     .into_iter()
     .map(str::to_owned)

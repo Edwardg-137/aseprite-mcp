@@ -12,6 +12,7 @@ pub mod draw;
 pub mod inspect;
 pub mod palette;
 pub(crate) mod pixel_font;
+pub mod tiles;
 pub mod transform;
 
 pub(crate) fn tool_error(msg: impl Into<String>) -> Result<CallToolResult, McpError> {
