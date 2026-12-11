@@ -43,6 +43,14 @@ pub enum BatchError {
     #[error("No existe el archivo '{0}'")]
     FileNotFound(String),
 
+    /// El destino de una copia ya existe y no se pidió sustituirlo.
+    #[error("El archivo de destino ya existe: '{0}'")]
+    DestinationExists(String),
+
+    /// Origen y destino resuelven al mismo archivo.
+    #[error("El origen y el destino son el mismo archivo")]
+    SamePath,
+
     /// El identificador no está en el anillo de snapshots de ese archivo.
     #[error("No se encontró el snapshot '{0}'")]
     SnapshotNotFound(String),

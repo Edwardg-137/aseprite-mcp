@@ -8,7 +8,7 @@ use tokio::sync::broadcast;
 
 use crate::diff::{PixelDiff, diff_sprite_bytes};
 use crate::error::BatchError;
-use crate::lock::FileLockMap;
+use crate::lock::{FileLockGuard, FileLockMap, canonical_sprite_key};
 use crate::lua::validate_sprite_path;
 use crate::runner::{AsepriteRunner, ProcessSpawner, TokioSpawner};
 use crate::snapshot::{SnapshotInfo, SnapshotStore, replace_file_atomic};
@@ -76,7 +76,8 @@ pub struct MutationEvent {
 }
 
 /// Motor transaccional compartido por el servidor MCP.
-pub struct BatchEngine<S: ProcessSpawner = TokioSpawner> {
+#[derive(Debug)]
+pub struct BatchEngine<S: ProcessSpawner + std::fmt::Debug = TokioSpawner> {
     runner: AsepriteRunner<S>,
     locks: FileLockMap,
     snapshots: SnapshotStore,
@@ -91,9 +92,28 @@ impl BatchEngine<TokioSpawner> {
             crate::snapshot_limit_from_env(),
         ))
     }
+
+    /// Sesión de servidor. No exige que Aseprite esté instalado: si falta,
+    /// el fallo aparece al ejecutar una herramienta que lo necesite.
+    pub fn session() -> Self {
+        let binary = std::env::var_os("ASEPRITE_PATH")
+            .filter(|value| !value.is_empty())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                std::path::PathBuf::from(if cfg!(windows) {
+                    "aseprite.exe"
+                } else {
+                    "aseprite"
+                })
+            });
+        Self::new(
+            AsepriteRunner::new(binary, crate::timeout_from_env(), TokioSpawner),
+            crate::snapshot_limit_from_env(),
+        )
+    }
 }
 
-impl<S: ProcessSpawner> BatchEngine<S> {
+impl<S: ProcessSpawner + std::fmt::Debug> BatchEngine<S> {
     /// Motor con un lanzador y un tamaño de anillo explícitos.
     pub fn new(runner: AsepriteRunner<S>, snapshot_limit: usize) -> Self {
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
@@ -215,6 +235,73 @@ impl<S: ProcessSpawner> BatchEngine<S> {
         })
     }
 
+    /// Copia los bytes de un `.aseprite` a otro, con snapshot del destino.
+    ///
+    /// No lanza Aseprite: el archivo es opaco y una copia exacta conserva
+    /// capas, frames y metadatos. Si el destino no existía, restaurar el
+    /// snapshot lo borra.
+    pub async fn copy_sprite_file(
+        &self,
+        source: &Path,
+        dest: &Path,
+        overwrite: bool,
+    ) -> Result<MutationReport, BatchError> {
+        let source_text = source.display().to_string();
+        let dest_text = dest.display().to_string();
+        validate_sprite_path(&source_text)?;
+        validate_sprite_path(&dest_text)?;
+        if canonical_sprite_key(source) == canonical_sprite_key(dest) {
+            return Err(BatchError::SamePath);
+        }
+        let _guards = self.lock_ordered(source, dest).await;
+        let bytes = match read_optional(source).await? {
+            Some(bytes) => bytes,
+            None => return Err(BatchError::FileNotFound(source_text)),
+        };
+        let prior = read_optional(dest).await?;
+        if prior.is_some() && !overwrite {
+            return Err(BatchError::DestinationExists(dest_text));
+        }
+        let recorded = self
+            .snapshots
+            .record(dest, "copy_sprite", &source_text, prior.clone());
+        replace_file_atomic(dest, &bytes).await?;
+        let outcome = diff_outcome(prior.as_deref(), Some(bytes.as_slice())).await;
+        let snapshot_id = recorded.as_ref().map(|info| info.id.clone());
+        self.publish(MutationEvent {
+            path: dest_text,
+            snapshot_id: snapshot_id.clone(),
+            tool: "copy_sprite".to_string(),
+            args_summary: source_text,
+            success: true,
+            error: None,
+            changed_pixels: outcome.changed_pixels,
+            changed_bounds: outcome.changed_bounds,
+            diff_ms: outcome.diff_ms,
+            warning: outcome.warning.clone(),
+        });
+        Ok(MutationReport {
+            stdout: String::new(),
+            snapshot_id,
+            changed_pixels: outcome.changed_pixels,
+            changed_bounds: outcome.changed_bounds,
+            diff_ms: outcome.diff_ms,
+            warning: outcome.warning,
+        })
+    }
+
+    async fn lock_ordered(&self, left: &Path, right: &Path) -> (FileLockGuard, FileLockGuard) {
+        if canonical_sprite_key(left) <= canonical_sprite_key(right) {
+            let first = self.locks.lock(left).await;
+            let second = self.locks.lock(right).await;
+            (first, second)
+        } else {
+            let first = self.locks.lock(right).await;
+            let second = self.locks.lock(left).await;
+            (first, second)
+        }
+    }
+
     fn publish(&self, event: MutationEvent) {
         if self.events.receiver_count() == 0 {
             return;
@@ -292,6 +379,7 @@ mod tests {
         builder.build()
     }
 
+    #[derive(Debug)]
     struct Rewriter {
         path: std::path::PathBuf,
         next: Arc<StdMutex<Vec<u8>>>,
@@ -466,6 +554,47 @@ mod tests {
         let id = report.snapshot_id.expect("snapshot de ausencia");
         engine.revert_snapshot(&file, &id).await.expect("borrar");
         assert!(!file.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn copiar_bytes_crea_snapshot_y_rechaza_sin_sobrescribir() {
+        let dir =
+            std::env::temp_dir().join(format!("aseprite-batch-engine-copy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        let source = dir.join("origen.aseprite");
+        let dest = dir.join("copia.aseprite");
+        let bytes = pixel_sprite(0);
+        std::fs::write(&source, &bytes).expect("origen");
+        let engine = engine_for(
+            &source,
+            Arc::new(StdMutex::new(Vec::new())),
+            Arc::new(StdMutex::new("OK\n".to_string())),
+            4,
+        );
+        let report = engine
+            .copy_sprite_file(&source, &dest, false)
+            .await
+            .expect("copia");
+        assert_eq!(std::fs::read(&dest).expect("destino"), bytes);
+        assert_eq!(report.changed_pixels, 1);
+        let err = engine
+            .copy_sprite_file(&source, &dest, false)
+            .await
+            .expect_err("sin sobrescribir");
+        assert!(matches!(err, BatchError::DestinationExists(_)));
+        let id = report.snapshot_id.expect("snapshot");
+        engine
+            .revert_snapshot(&dest, &id)
+            .await
+            .expect("revertir copia");
+        assert!(!dest.exists());
+        let err = engine
+            .copy_sprite_file(&source, &source, false)
+            .await
+            .expect_err("mismo archivo");
+        assert!(matches!(err, BatchError::SamePath));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

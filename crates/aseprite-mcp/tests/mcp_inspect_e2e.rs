@@ -1,5 +1,5 @@
-//! Prueba de integración de extremo a extremo del servidor MCP y sus 7 herramientas
-//! de Inspección y Calidad en memoria sobre un canal asíncrono bidireccional.
+//! Prueba de integración del servidor MCP: las herramientas de inspección siguen
+//! operando en memoria, y el catálogo también anuncia las de lienzo y capas.
 
 use std::collections::HashSet;
 
@@ -56,10 +56,7 @@ fn build_fixture_sprite() -> Vec<u8> {
 
 #[tokio::test]
 async fn servidor_mcp_lista_y_ejecuta_las_siete_herramientas_de_inspeccion() {
-    let tmp_dir = std::env::temp_dir().join(format!(
-        "aseprite_mcp_e2e_{}",
-        std::process::id()
-    ));
+    let tmp_dir = std::env::temp_dir().join(format!("aseprite_mcp_e2e_{}", std::process::id()));
     std::fs::create_dir_all(&tmp_dir).expect("crear carpeta temporal de test");
     let sprite_path = tmp_dir.join("prueba.aseprite");
     std::fs::write(&sprite_path, build_fixture_sprite()).expect("escribir fixture .aseprite");
@@ -88,6 +85,16 @@ async fn servidor_mcp_lista_y_ejecuta_las_siete_herramientas_de_inspeccion() {
         "lint_sprite",
         "compare_frames",
         "audit_animation",
+        "create_canvas",
+        "copy_sprite",
+        "add_layer",
+        "add_group",
+        "delete_layer",
+        "rename_layer",
+        "duplicate_layer",
+        "reorder_layer",
+        "set_layer_props",
+        "merge_layers",
     ]
     .into_iter()
     .map(str::to_owned)

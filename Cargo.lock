@@ -96,6 +96,7 @@ version = "0.1.0"
 name = "aseprite-mcp"
 version = "0.1.0"
 dependencies = [
+ "aseprite-batch",
  "aseprite-format",
  "base64",
  "clap",

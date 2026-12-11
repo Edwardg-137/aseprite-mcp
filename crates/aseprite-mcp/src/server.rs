@@ -1,5 +1,8 @@
 //! Servidor principal Model Context Protocol (`AsepriteMcpServer`).
 
+use std::sync::Arc;
+
+use aseprite_batch::BatchEngine;
 use rmcp::{
     ServerHandler,
     handler::server::tool::ToolRouter,
@@ -15,15 +18,28 @@ Convenciones generales:
 - Todos los números de frame comienzan en 1 (base 1).
 - Los nombres de capa aceptan tanto coincidencia exacta como rutas jerárquicas 'grupo/subgrupo/capa'.
 
+Creación y capas:
+- `create_canvas` abre un lienzo nuevo. `add_layer`, `add_group`, `duplicate_layer`, `reorder_layer`, `set_layer_props` y `merge_layers` modifican el archivo y dejan un snapshot reversible.
+- Los nombres de capa nuevos son el nombre visible. Para apuntar a una capa ya creada vale el nombre exacto o la ruta `grupo/subgrupo/capa`.
+
 Flujo de inspección recomendado:
 - Usa `get_sprite_info` para conocer tamaño, capas, duraciones, tags, slices y bounding boxes (`include_bounds=true`).
 - Usa `view_sprite` para inspeccionar visualmente los frames con cuadrícula, reglas de coordenadas y onion-skin opcional.
 - Usa `read_pixels` (en modo 'rows' o 'rgba') para leer regiones exactas, `lint_sprite` para detectar píxeles sueltos o huérfanos, `color_stats` para vigilar la disciplina de paleta, y `compare_frames` / `audit_animation` para validar movimiento y continuidad.";
 
 /// Estado compartido del servidor MCP de Aseprite.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct AsepriteMcpServer {
     tool_router: ToolRouter<Self>,
+    pub(crate) batch: Arc<BatchEngine>,
+}
+
+impl std::fmt::Debug for AsepriteMcpServer {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("AsepriteMcpServer")
+            .finish_non_exhaustive()
+    }
 }
 
 impl Default for AsepriteMcpServer {
@@ -35,8 +51,11 @@ impl Default for AsepriteMcpServer {
 impl AsepriteMcpServer {
     /// Construye una nueva instancia del servidor MCP con el catálogo de herramientas registrado.
     pub fn new() -> Self {
-        let tool_router = Self::inspect_router();
-        Self { tool_router }
+        let tool_router = Self::inspect_router() + Self::canvas_router();
+        Self {
+            tool_router,
+            batch: Arc::new(BatchEngine::session()),
+        }
     }
 }
 

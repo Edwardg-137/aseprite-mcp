@@ -24,21 +24,11 @@ use rmcp::{
     schemars::{self, JsonSchema},
     tool, tool_router,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::security::validate_output_path;
 use crate::server::AsepriteMcpServer;
-
-fn tool_error(msg: impl Into<String>) -> Result<CallToolResult, McpError> {
-    Ok(CallToolResult::error(vec![ContentBlock::text(msg.into())]))
-}
-
-fn tool_json<T: Serialize>(value: &T) -> Result<CallToolResult, McpError> {
-    match serde_json::to_string(value) {
-        Ok(json) => Ok(CallToolResult::success(vec![ContentBlock::text(json)])),
-        Err(e) => tool_error(format!("Error al serializar respuesta JSON: {e}")),
-    }
-}
+use crate::tools::{tool_error, tool_json};
 
 // ============================================================================
 // Esquemas de entrada (JSON Schema en español)
@@ -237,7 +227,11 @@ impl AsepriteMcpServer {
     #[tool(
         name = "view_sprite",
         description = "Visualiza frames de un sprite .aseprite como una hoja de contacto PNG nítida con fondo checkerboard, cuadrícula de píxeles (reforzada cada 8 px), reglas de coordenadas globales y modo onion-skin opcional. Úsala tras cada pase de dibujo para inspeccionar el resultado real con coordenadas exactas.",
-        annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = true)
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true
+        )
     )]
     async fn view_sprite(
         &self,

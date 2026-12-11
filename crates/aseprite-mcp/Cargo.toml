@@ -16,6 +16,7 @@ name = "aseprite-mcp"
 path = "src/main.rs"
 
 [dependencies]
+aseprite-batch = { path = "../aseprite-batch" }
 aseprite-format = { path = "../aseprite-format" }
 base64.workspace = true
 clap.workspace = true
