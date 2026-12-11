@@ -95,6 +95,17 @@ async fn servidor_mcp_lista_y_ejecuta_las_siete_herramientas_de_inspeccion() {
         "reorder_layer",
         "set_layer_props",
         "merge_layers",
+        "draw_pixels",
+        "draw_rows",
+        "draw_line",
+        "draw_path",
+        "draw_rect",
+        "draw_ellipse",
+        "draw_polygon",
+        "fill_area",
+        "draw_gradient",
+        "draw_iso_box",
+        "draw_text",
     ]
     .into_iter()
     .map(str::to_owned)

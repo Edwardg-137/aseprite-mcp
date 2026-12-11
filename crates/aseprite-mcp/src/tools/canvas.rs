@@ -515,7 +515,7 @@ impl AsepriteMcpServer {
         .await
     }
 
-    async fn run_lua(
+    pub(crate) async fn run_lua(
         &self,
         filename: &str,
         tool: &str,

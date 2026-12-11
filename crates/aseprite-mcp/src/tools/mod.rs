@@ -7,7 +7,9 @@ use rmcp::{
 use serde::Serialize;
 
 pub mod canvas;
+pub mod draw;
 pub mod inspect;
+pub(crate) mod pixel_font;
 
 pub(crate) fn tool_error(msg: impl Into<String>) -> Result<CallToolResult, McpError> {
     Ok(CallToolResult::error(vec![ContentBlock::text(msg.into())]))

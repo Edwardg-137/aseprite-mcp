@@ -22,6 +22,11 @@ Creación y capas:
 - `create_canvas` abre un lienzo nuevo. `add_layer`, `add_group`, `duplicate_layer`, `reorder_layer`, `set_layer_props` y `merge_layers` modifican el archivo y dejan un snapshot reversible.
 - Los nombres de capa nuevos son el nombre visible. Para apuntar a una capa ya creada vale el nombre exacto o la ruta `grupo/subgrupo/capa`.
 
+Dibujo:
+- `draw_pixels`, `draw_rows`, `draw_line`, `draw_path`, `draw_rect`, `draw_ellipse`, `draw_polygon`, `fill_area`, `draw_gradient`, `draw_iso_box` y `draw_text` pintan en coordenadas globales del sprite.
+- `layer` y `frame` son opcionales: si faltan, se usa la primera capa de imagen y el frame 1. `region` recorta con el formato `x,y,ancho,alto`.
+- `draw_text` usa la fuente de píxeles 5×7 integrada y solo cubre el ASCII imprimible.
+
 Flujo de inspección recomendado:
 - Usa `get_sprite_info` para conocer tamaño, capas, duraciones, tags, slices y bounding boxes (`include_bounds=true`).
 - Usa `view_sprite` para inspeccionar visualmente los frames con cuadrícula, reglas de coordenadas y onion-skin opcional.
@@ -51,7 +56,7 @@ impl Default for AsepriteMcpServer {
 impl AsepriteMcpServer {
     /// Construye una nueva instancia del servidor MCP con el catálogo de herramientas registrado.
     pub fn new() -> Self {
-        let tool_router = Self::inspect_router() + Self::canvas_router();
+        let tool_router = Self::inspect_router() + Self::canvas_router() + Self::draw_router();
         Self {
             tool_router,
             batch: Arc::new(BatchEngine::session()),
