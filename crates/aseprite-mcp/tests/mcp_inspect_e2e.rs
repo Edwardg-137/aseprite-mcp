@@ -106,6 +106,13 @@ async fn servidor_mcp_lista_y_ejecuta_las_siete_herramientas_de_inspeccion() {
         "draw_gradient",
         "draw_iso_box",
         "draw_text",
+        "move_region",
+        "copy_region",
+        "erase_region",
+        "flip",
+        "rotate",
+        "resize_canvas",
+        "crop_canvas",
     ]
     .into_iter()
     .map(str::to_owned)

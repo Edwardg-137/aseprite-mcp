@@ -27,6 +27,11 @@ Dibujo:
 - `layer` y `frame` son opcionales: si faltan, se usa la primera capa de imagen y el frame 1. `region` recorta con el formato `x,y,ancho,alto`.
 - `draw_text` usa la fuente de píxeles 5×7 integrada y solo cubre el ASCII imprimible.
 
+Regiones y transformación:
+- `move_region` recorta un rectángulo y lo pega en otro sitio. `copy_region` lo copia, también a otra capa o frame. `erase_region` lo vuelve transparente o borra un color.
+- `flip` y `rotate` voltean o giran el cel. Con `region` actúan solo dentro de ese rectángulo.
+- `resize_canvas` escala el sprite. `crop_canvas` recorta el lienzo y descarta lo que queda fuera.
+
 Flujo de inspección recomendado:
 - Usa `get_sprite_info` para conocer tamaño, capas, duraciones, tags, slices y bounding boxes (`include_bounds=true`).
 - Usa `view_sprite` para inspeccionar visualmente los frames con cuadrícula, reglas de coordenadas y onion-skin opcional.
@@ -56,7 +61,10 @@ impl Default for AsepriteMcpServer {
 impl AsepriteMcpServer {
     /// Construye una nueva instancia del servidor MCP con el catálogo de herramientas registrado.
     pub fn new() -> Self {
-        let tool_router = Self::inspect_router() + Self::canvas_router() + Self::draw_router();
+        let tool_router = Self::inspect_router()
+            + Self::canvas_router()
+            + Self::draw_router()
+            + Self::transform_router();
         Self {
             tool_router,
             batch: Arc::new(BatchEngine::session()),

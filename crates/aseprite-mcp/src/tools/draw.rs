@@ -832,7 +832,7 @@ fn summary(scope: &Scope<'_>, detail: String) -> String {
     format!("frame {} capa '{}' {detail}", scope.frame, scope.layer)
 }
 
-fn parse_color(value: &str) -> Result<Rgba, String> {
+pub(crate) fn parse_color(value: &str) -> Result<Rgba, String> {
     let hex = value.trim().trim_start_matches('#');
     let expanded;
     let digits = if hex.len() == 3 || hex.len() == 4 {
