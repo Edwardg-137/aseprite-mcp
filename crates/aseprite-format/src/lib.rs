@@ -2,14 +2,27 @@
 //! en memoria, inspección de píxeles, auditoría de calidad y generación de hojas
 //! de contacto (*contact sheets*) para Pixel Art.
 
+pub mod analysis;
 pub mod blend;
 pub mod builder;
 pub mod compositor;
+pub mod contact_sheet;
 pub mod error;
 pub mod parser;
 pub mod types;
 
+pub use analysis::{
+    AuditAnimationOptions, AuditAnimationReport, AuditSummary, ColorStatsReport, ColorUsageEntry,
+    DetachedPiece, FrameBoundsEntry, FrameCelAuditEntry, FrameCelsReport, FrameDiffReport,
+    LayerSummary, LintReport, MissingCelEntry, NearDuplicatePair, OutOfRangeEntry, OverlapEntry,
+    PixelEntry, PixelReadFormat, PixelReadResult, SliceSummary, SpriteInfoReport, TagSummary,
+    TilesetSummary, compare_canvases,
+};
 pub use builder::{LayerSpec, SpriteBuilder};
+pub use contact_sheet::{
+    ContactSheetOptions, ContactSheetOutput, MAX_SHEET_PX, choose_sheet_layout,
+    render_frames_contact_sheet,
+};
 pub use error::{AsepriteError, Result};
 pub use types::{
     BlendMode, CanvasRgba, Cel, CelContent, ColorMode, Frame, Layer, LayerFlags, LayerKind,
@@ -153,5 +166,115 @@ mod tests {
         assert_eq!(comp.get(1, 1), Rgba::TRANSPARENT);
         // En el segundo tile (origen x=2, y=0), la esquina (0,0) invertida en X e Y pasa a (3, 1)
         assert_eq!(comp.get(3, 1), Rgba::new(255, 0, 0, 255));
+    }
+
+    #[test]
+    fn analisis_lint_diff_auditoria_y_contact_sheet_en_memoria() {
+        let mut b = SpriteBuilder::new(8, 8, ColorMode::Rgba);
+        let main_layer = b.add_layer(LayerSpec::image("Heroe"));
+        let fx_layer = b.add_layer(LayerSpec::image("Chispa"));
+
+        // Frame 1: bloque principal 3x3 rojo en (1,1..=3,3) con un píxel huérfano amarillo en (2,2)
+        // y un píxel solitario verde en (7,7).
+        let f0 = b.add_frame(100);
+        let mut hero_f0 = vec![0u8; 8 * 8 * 4];
+        for y in 1..=3 {
+            for x in 1..=3 {
+                let off = (y * 8 + x) * 4;
+                hero_f0[off..off + 4].copy_from_slice(&[200, 30, 30, 255]);
+            }
+        }
+        // Huérfano amarillo en el centro (2,2)
+        let center = (2 * 8 + 2) * 4;
+        hero_f0[center..center + 4].copy_from_slice(&[250, 240, 20, 255]);
+        // Píxel solitario verde en (7,7)
+        let corner = (7 * 8 + 7) * 4;
+        hero_f0[corner..corner + 4].copy_from_slice(&[20, 220, 40, 255]);
+        b.add_compressed_cel(f0, main_layer, 0, 0, 8, 8, 255, 0, &hero_f0);
+
+        // Frame 2: Chispa activa en (2,2) (solapa con Heroe y fuera de rango si solo se permite en frame 1)
+        let f1 = b.add_frame(100);
+        b.add_linked_cel(f1, main_layer, 0, 0, 255, 0);
+        b.add_compressed_cel(f1, fx_layer, 2, 2, 1, 1, 255, 0, &[255, 255, 255, 255]);
+
+        let spr = SpriteFile::from_bytes(&b.build()).expect("parseo sprite");
+
+        // 1. Info + bounds
+        let info = spr
+            .info_report(true, "1-2", Some("Heroe"))
+            .expect("info_report");
+        assert_eq!(info.frames, 2);
+        let bounds = info.bounds.expect("bounds incluidos");
+        assert_eq!(bounds[0].x, Some(1));
+        assert_eq!(bounds[0].width, Some(7)); // desde 1 hasta 7
+
+        // 2. read_pixels (Rows y Rgba)
+        let rows_res = spr
+            .read_pixels(
+                1,
+                Some("Heroe"),
+                false,
+                Some(Rect::new(1, 1, 3, 3)),
+                PixelReadFormat::Rows,
+            )
+            .expect("read_pixels rows");
+        match rows_res {
+            PixelReadResult::Rows { rows, legend, .. } => {
+                assert_eq!(rows, vec!["AAA", "ABA", "AAA"]);
+                assert_eq!(legend.get("A").map(String::as_str), Some("#C81E1E"));
+                assert_eq!(legend.get("B").map(String::as_str), Some("#FAF014"));
+            }
+            _ => panic!("formato inesperado"),
+        }
+
+        // 3. color_stats
+        let stats = spr.color_stats("1", Some("Heroe"), 8).expect("color_stats");
+        assert_eq!(stats.unique_colors, 3);
+        assert_eq!(stats.opaque_pixels, 10);
+
+        // 4. lint_frame
+        let lint = spr.lint_frame(1, Some("Heroe")).expect("lint_frame");
+        assert_eq!(lint.lone_pixel_count, 1);
+        assert_eq!(lint.lone_pixels[0].x, 7);
+        assert_eq!(lint.orphan_pixel_count, 1);
+        assert_eq!(lint.orphan_pixels[0].x, 2);
+        assert_eq!(lint.orphan_pixels[0].y, 2);
+
+        // 5. compare_frames
+        let diff = spr.compare_frames(1, 2, None, None).expect("compare_frames");
+        assert_eq!(diff.changed_pixels, 1);
+        assert_eq!(diff.changed_bounds, Some(Rect::new(2, 2, 1, 1)));
+
+        // 6. audit_animation
+        let audit = spr
+            .audit_animation(&AuditAnimationOptions {
+                start_frame: 1,
+                end_frame: Some(2),
+                required_layers: vec!["Heroe".to_string(), "Faltante".to_string()],
+                overlap_pairs: vec!["Heroe,Chispa".to_string()],
+                layer_frame_ranges: vec!["Chispa:1-1".to_string()],
+                report_bounds: true,
+                ..Default::default()
+            })
+            .expect("audit_animation");
+        assert_eq!(audit.missing_layers, vec!["Faltante".to_string()]);
+        assert_eq!(audit.overlaps.len(), 1);
+        assert_eq!(audit.overlaps[0].frame, 2);
+        assert_eq!(audit.overlaps[0].overlapping_pixels, 1);
+        assert_eq!(audit.out_of_range.len(), 1);
+        assert_eq!(audit.out_of_range[0].frame, 2);
+
+        // 7. render_contact_sheet (con onion-skin y reglas)
+        let sheet = spr
+            .render_contact_sheet(&ContactSheetOptions {
+                frames: "1-2".to_string(),
+                onion_before: 1,
+                ..Default::default()
+            })
+            .expect("contact sheet PNG");
+        assert!(sheet.png_bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(sheet.sheet_width <= MAX_SHEET_PX);
+        assert!(sheet.sheet_height <= MAX_SHEET_PX);
+        assert_eq!(sheet.shown_frames, vec![1, 2]);
     }
 }
