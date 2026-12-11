@@ -1,0 +1,53 @@
+//! Servidor principal Model Context Protocol (`AsepriteMcpServer`).
+
+use rmcp::{
+    ServerHandler,
+    handler::server::tool::ToolRouter,
+    model::{Implementation, ServerCapabilities, ServerConfig},
+    tool_handler,
+};
+
+const SERVER_INSTRUCTIONS: &str = "\
+Servidor MCP en Rust para creación, inspección y animación de Pixel Art con Aseprite.
+
+Convenciones generales:
+- Todas las coordenadas (x, y) son globales respecto a la esquina superior izquierda (0, 0) del sprite.
+- Todos los números de frame comienzan en 1 (base 1).
+- Los nombres de capa aceptan tanto coincidencia exacta como rutas jerárquicas 'grupo/subgrupo/capa'.
+
+Flujo de inspección recomendado:
+- Usa `get_sprite_info` para conocer tamaño, capas, duraciones, tags, slices y bounding boxes (`include_bounds=true`).
+- Usa `view_sprite` para inspeccionar visualmente los frames con cuadrícula, reglas de coordenadas y onion-skin opcional.
+- Usa `read_pixels` (en modo 'rows' o 'rgba') para leer regiones exactas, `lint_sprite` para detectar píxeles sueltos o huérfanos, `color_stats` para vigilar la disciplina de paleta, y `compare_frames` / `audit_animation` para validar movimiento y continuidad.";
+
+/// Estado compartido del servidor MCP de Aseprite.
+#[derive(Debug, Clone)]
+pub struct AsepriteMcpServer {
+    tool_router: ToolRouter<Self>,
+}
+
+impl Default for AsepriteMcpServer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AsepriteMcpServer {
+    /// Construye una nueva instancia del servidor MCP con el catálogo de herramientas registrado.
+    pub fn new() -> Self {
+        let tool_router = Self::inspect_router();
+        Self { tool_router }
+    }
+}
+
+#[tool_handler(router = self.tool_router)]
+impl ServerHandler for AsepriteMcpServer {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new(
+                "aseprite-mcp",
+                env!("CARGO_PKG_VERSION"),
+            ))
+            .with_instructions(SERVER_INSTRUCTIONS)
+    }
+}

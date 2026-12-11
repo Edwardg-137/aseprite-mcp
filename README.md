@@ -27,7 +27,7 @@ aseprite-mcp/
 
 ## Estado de Desarrollo
 
-- [x] **Fase 1:** Estructura del workspace, lector/compositor nativo `.aseprite` en memoria y herramientas MCP de inspección y calidad *(en progreso)*.
+- [x] **Fase 1:** Estructura del workspace, lector/compositor nativo `.aseprite` en memoria y herramientas MCP de inspección y calidad.
 - [ ] **Fase 2:** Motor transaccional Lua (`aseprite --batch`), gestor de *snapshots* y catálogo consolidado de creación y animación.
 - [ ] **Fase 3:** Motor de *Knowledge* en Markdown y referencias multimedia (`view_reference`).
 - [ ] **Fase 4:** Interfaz web **Live Studio** embebida y Editor Visual de *Knowledge*.
