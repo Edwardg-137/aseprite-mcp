@@ -15,6 +15,9 @@ repository = "https://github.com/Edwardg-137/aseprite-mcp"
 rust-version = "1.88"
 
 [workspace.dependencies]
+flate2 = "1.1"
+serde = { version = "1.0", features = ["derive"] }
+thiserror = "2.0"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
