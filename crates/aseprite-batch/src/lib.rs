@@ -7,10 +7,12 @@
 
 mod config;
 mod error;
+mod lock;
 mod runner;
 
 pub use config::{DEFAULT_TIMEOUT, RunnerConfig, parse_timeout, resolve_binary, timeout_from_env};
 pub use error::BatchError;
+pub use lock::{FileLockGuard, FileLockMap, canonical_sprite_key};
 pub use runner::{
     AsepriteRunner, CapturedOutput, CommandOutput, ProcessSpawner, TokioSpawner, interpret_output,
     script_error_message,
