@@ -1,5 +1,20 @@
 //! Ejecutor transaccional de scripts Lua sobre `aseprite --batch`,
 //! serialización por archivo y gestión de *snapshots* reversibles.
+//!
+//! Este módulo cubre la ruta de escritura del motor híbrido: localizar
+//! Aseprite, lanzarlo sin tocar `stdin` ni `stdout` del servidor MCP, y
+//! tratar como fallo cualquier línea `ERROR:` impresa por Lua.
+
+mod config;
+mod error;
+mod runner;
+
+pub use config::{DEFAULT_TIMEOUT, RunnerConfig, parse_timeout, resolve_binary, timeout_from_env};
+pub use error::BatchError;
+pub use runner::{
+    AsepriteRunner, CapturedOutput, CommandOutput, ProcessSpawner, TokioSpawner, interpret_output,
+    script_error_message,
+};
 
 /// Versión del crate `aseprite-batch`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
