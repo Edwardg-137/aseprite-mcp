@@ -9,6 +9,7 @@ use serde::Serialize;
 pub mod canvas;
 pub mod draw;
 pub mod inspect;
+pub mod palette;
 pub(crate) mod pixel_font;
 pub mod transform;
 

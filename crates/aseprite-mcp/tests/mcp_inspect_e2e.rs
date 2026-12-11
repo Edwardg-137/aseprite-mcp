@@ -74,7 +74,7 @@ async fn servidor_mcp_lista_y_ejecuta_las_siete_herramientas_de_inspeccion() {
         .await
         .expect("conectar cliente MCP");
 
-    // 1. Verificar listado exacto de las 7 herramientas de la Fase 1
+    // 1. Verificar el catálogo exacto de herramientas registradas
     let tools = client.list_all_tools().await.expect("listar herramientas");
     let names: HashSet<String> = tools.iter().map(|t| t.name.to_string()).collect();
     let expected: HashSet<String> = [
@@ -113,6 +113,15 @@ async fn servidor_mcp_lista_y_ejecuta_las_siete_herramientas_de_inspeccion() {
         "rotate",
         "resize_canvas",
         "crop_canvas",
+        "get_palette",
+        "set_palette",
+        "generate_color_ramp",
+        "quantize_palette",
+        "replace_color",
+        "outline",
+        "dither",
+        "adjust_color",
+        "apply_convolution",
     ]
     .into_iter()
     .map(str::to_owned)

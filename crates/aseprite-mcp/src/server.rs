@@ -32,6 +32,11 @@ Regiones y transformación:
 - `flip` y `rotate` voltean o giran el cel. Con `region` actúan solo dentro de ese rectángulo.
 - `resize_canvas` escala el sprite. `crop_canvas` recorta el lienzo y descarta lo que queda fuera.
 
+Paleta y efectos:
+- `get_palette` lee la paleta en memoria. `set_palette` la sustituye por colores o por un preset retro, y puede cambiar el modo de color. `generate_color_ramp` calcula una rampa con desplazamiento de tono, sin tocar el archivo.
+- `quantize_palette` ajusta los píxeles a la paleta o extrae una paleta nueva. `replace_color` sustituye colores. `outline` traza un contorno de 1 px. `dither` rellena con tramado Bayer.
+- `adjust_color` y `apply_convolution` llaman a los filtros nativos de Aseprite.
+
 Flujo de inspección recomendado:
 - Usa `get_sprite_info` para conocer tamaño, capas, duraciones, tags, slices y bounding boxes (`include_bounds=true`).
 - Usa `view_sprite` para inspeccionar visualmente los frames con cuadrícula, reglas de coordenadas y onion-skin opcional.
@@ -64,7 +69,8 @@ impl AsepriteMcpServer {
         let tool_router = Self::inspect_router()
             + Self::canvas_router()
             + Self::draw_router()
-            + Self::transform_router();
+            + Self::transform_router()
+            + Self::palette_router();
         Self {
             tool_router,
             batch: Arc::new(BatchEngine::session()),
