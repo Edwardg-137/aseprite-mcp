@@ -9,6 +9,12 @@ use crate::error::BatchError;
 /// Tiempo de espera por defecto de una invocación `aseprite --batch`.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// Cantidad de snapshots previos que se conservan por archivo.
+pub const DEFAULT_SNAPSHOT_LIMIT: usize = 30;
+
+/// Tope aceptado para `ASEPRITE_SNAPSHOT_LIMIT`.
+const MAX_SNAPSHOT_LIMIT: usize = 10_000;
+
 /// Binario y timeout resueltos para construir un [`crate::AsepriteRunner`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunnerConfig {
@@ -51,6 +57,28 @@ pub fn timeout_from_env() -> Duration {
     match std::env::var("ASEPRITE_TIMEOUT_SECONDS") {
         Ok(raw) => parse_timeout(Some(&raw)),
         Err(_) => DEFAULT_TIMEOUT,
+    }
+}
+
+/// Interpreta `ASEPRITE_SNAPSHOT_LIMIT`.
+///
+/// `0` desactiva el historial. Un valor ausente, vacío, no numérico o por
+/// encima de 10000 vuelve a 30.
+pub fn parse_snapshot_limit(raw: Option<&str>) -> usize {
+    let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return DEFAULT_SNAPSHOT_LIMIT;
+    };
+    match raw.parse::<usize>() {
+        Ok(limit) if limit <= MAX_SNAPSHOT_LIMIT => limit,
+        _ => DEFAULT_SNAPSHOT_LIMIT,
+    }
+}
+
+/// Límite de snapshots según el entorno del proceso.
+pub fn snapshot_limit_from_env() -> usize {
+    match std::env::var("ASEPRITE_SNAPSHOT_LIMIT") {
+        Ok(raw) => parse_snapshot_limit(Some(&raw)),
+        Err(_) => DEFAULT_SNAPSHOT_LIMIT,
     }
 }
 
@@ -142,6 +170,17 @@ mod tests {
         assert_eq!(parse_timeout(Some("nan")), DEFAULT_TIMEOUT);
         assert_eq!(parse_timeout(Some("15")), Duration::from_secs(15));
         assert_eq!(parse_timeout(Some("1.5")), Duration::from_millis(1500));
+    }
+
+    #[test]
+    fn el_limite_de_snapshots_acepta_cero_y_rechaza_basura() {
+        assert_eq!(parse_snapshot_limit(None), DEFAULT_SNAPSHOT_LIMIT);
+        assert_eq!(parse_snapshot_limit(Some("")), DEFAULT_SNAPSHOT_LIMIT);
+        assert_eq!(parse_snapshot_limit(Some("0")), 0);
+        assert_eq!(parse_snapshot_limit(Some("12")), 12);
+        assert_eq!(parse_snapshot_limit(Some("-1")), DEFAULT_SNAPSHOT_LIMIT);
+        assert_eq!(parse_snapshot_limit(Some("10001")), DEFAULT_SNAPSHOT_LIMIT);
+        assert_eq!(parse_snapshot_limit(Some("no")), DEFAULT_SNAPSHOT_LIMIT);
     }
 
     #[test]

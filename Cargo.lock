@@ -71,6 +71,8 @@ dependencies = [
 name = "aseprite-batch"
 version = "0.1.0"
 dependencies = [
+ "aseprite-format",
+ "serde",
  "thiserror",
  "tokio",
  "tracing",

@@ -8,6 +8,8 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+aseprite-format = { path = "../aseprite-format" }
+serde.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["process"] }
 tracing.workspace = true

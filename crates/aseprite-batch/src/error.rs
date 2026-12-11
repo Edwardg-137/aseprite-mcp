@@ -39,6 +39,18 @@ pub enum BatchError {
     #[error("No se pudo ejecutar Aseprite: {0}")]
     Spawn(String),
 
+    /// El sprite que había que abrir no está en disco.
+    #[error("No existe el archivo '{0}'")]
+    FileNotFound(String),
+
+    /// El identificador no está en el anillo de snapshots de ese archivo.
+    #[error("No se encontró el snapshot '{0}'")]
+    SnapshotNotFound(String),
+
+    /// El binario `.aseprite` no se pudo decodificar al calcular el diff.
+    #[error("{0}")]
+    Format(#[from] aseprite_format::AsepriteError),
+
     /// Fallo de entrada/salida al leer o escribir un sprite o un script temporal.
     #[error("Error de E/S: {0}")]
     Io(#[from] std::io::Error),

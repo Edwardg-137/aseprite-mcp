@@ -6,12 +6,20 @@
 //! tratar como fallo cualquier línea `ERROR:` impresa por Lua.
 
 mod config;
+mod diff;
+mod engine;
 mod error;
 mod lock;
 mod lua;
 mod runner;
+mod snapshot;
 
-pub use config::{DEFAULT_TIMEOUT, RunnerConfig, parse_timeout, resolve_binary, timeout_from_env};
+pub use config::{
+    DEFAULT_SNAPSHOT_LIMIT, DEFAULT_TIMEOUT, RunnerConfig, parse_snapshot_limit, parse_timeout,
+    resolve_binary, snapshot_limit_from_env, timeout_from_env,
+};
+pub use diff::{PixelDiff, diff_sprite_bytes};
+pub use engine::{BatchEngine, MutationEvent, MutationReport, MutationRequest};
 pub use error::BatchError;
 pub use lock::{FileLockGuard, FileLockMap, canonical_sprite_key};
 pub use lua::{
@@ -22,6 +30,7 @@ pub use runner::{
     AsepriteRunner, CapturedOutput, CommandOutput, ProcessSpawner, TokioSpawner, interpret_output,
     script_error_message,
 };
+pub use snapshot::{SnapshotInfo, SnapshotStore, format_unix_ms_utc};
 
 /// Versión del crate `aseprite-batch`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
