@@ -122,6 +122,16 @@ async fn servidor_mcp_lista_y_ejecuta_las_siete_herramientas_de_inspeccion() {
         "dither",
         "adjust_color",
         "apply_convolution",
+        "add_frames",
+        "delete_frames",
+        "set_frame_duration",
+        "duplicate_frames",
+        "copy_frames",
+        "set_tag",
+        "place_cel",
+        "offset_cels",
+        "tween_cels",
+        "oscillate_cels",
     ]
     .into_iter()
     .map(str::to_owned)

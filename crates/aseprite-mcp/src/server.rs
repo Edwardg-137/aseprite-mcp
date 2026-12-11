@@ -37,6 +37,11 @@ Paleta y efectos:
 - `quantize_palette` ajusta los píxeles a la paleta o extrae una paleta nueva. `replace_color` sustituye colores. `outline` traza un contorno de 1 px. `dither` rellena con tramado Bayer.
 - `adjust_color` y `apply_convolution` llaman a los filtros nativos de Aseprite.
 
+Animación:
+- `add_frames`, `delete_frames`, `set_frame_duration` y `duplicate_frames` gestionan la línea de tiempo. `copy_frames` copia un frame, o unas capas, a otro frame o a un rango.
+- `set_tag` crea, actualiza o borra una etiqueta. `place_cel` mueve un cel, cambia su opacidad, lo crea o lo borra. `offset_cels` suma un desplazamiento.
+- `tween_cels` deja la posición, la opacidad o la escala en el valor interpolado. `oscillate_cels` suma una onda a la posición actual.
+
 Flujo de inspección recomendado:
 - Usa `get_sprite_info` para conocer tamaño, capas, duraciones, tags, slices y bounding boxes (`include_bounds=true`).
 - Usa `view_sprite` para inspeccionar visualmente los frames con cuadrícula, reglas de coordenadas y onion-skin opcional.
@@ -70,7 +75,8 @@ impl AsepriteMcpServer {
             + Self::canvas_router()
             + Self::draw_router()
             + Self::transform_router()
-            + Self::palette_router();
+            + Self::palette_router()
+            + Self::animation_router();
         Self {
             tool_router,
             batch: Arc::new(BatchEngine::session()),

@@ -6,6 +6,7 @@ use rmcp::{
 };
 use serde::Serialize;
 
+pub mod animation;
 pub mod canvas;
 pub mod draw;
 pub mod inspect;
