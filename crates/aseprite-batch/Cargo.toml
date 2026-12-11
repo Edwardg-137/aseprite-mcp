@@ -1,0 +1,13 @@
+[package]
+name = "aseprite-batch"
+description = "Ejecutor transaccional Lua para Aseprite (--batch), cola por archivo y gestor de snapshots"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

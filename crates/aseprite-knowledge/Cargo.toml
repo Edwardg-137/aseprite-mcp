@@ -1,0 +1,13 @@
+[package]
+name = "aseprite-knowledge"
+description = "Motor de Knowledge en Markdown, frontmatter, grafo de wiki-links y referencias multimedia"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

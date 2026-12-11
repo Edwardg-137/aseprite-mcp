@@ -1,0 +1,22 @@
+# Rust / Cargo
+/target/
+
+# Frontend (Live Studio)
+/ui/node_modules/
+/ui/.vite/
+
+# Entorno y registros locales
+.env
+.env.*
+*.log
+
+# Archivos temporales del sistema operativo
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editores (configuraciones personales locales)
+.vscode/
+.idea/
+*.swp
+*.swo
