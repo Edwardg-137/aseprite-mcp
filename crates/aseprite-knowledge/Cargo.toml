@@ -8,6 +8,9 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+aseprite-format = { path = "../aseprite-format" }
+image.workspace = true
+notify = "6.1"
 thiserror.workspace = true
 
 [lints]

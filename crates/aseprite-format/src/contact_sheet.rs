@@ -51,6 +51,8 @@ pub struct ContactSheetOptions {
     pub onion_after: usize,
     /// Opacidad `0..=255` de los fantasmas *onion-skin* (por defecto `100`).
     pub onion_opacity: u8,
+    /// Título de cada panel. Si falta o está vacío, se usa `frame N · Dms`.
+    pub labels: Option<Vec<String>>,
 }
 
 impl Default for ContactSheetOptions {
@@ -65,6 +67,7 @@ impl Default for ContactSheetOptions {
             onion_before: 0,
             onion_after: 0,
             onion_opacity: 100,
+            labels: None,
         }
     }
 }
@@ -142,52 +145,144 @@ impl RgbSheet {
 /// Fuente bitmap 5x7 embebida (7 filas de 5 bits, MSB a la izquierda: `0b10000`..`0b00001`).
 fn glyph_5x7(ch: char) -> [u8; 7] {
     match ch.to_ascii_uppercase() {
-        '0' => [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
-        '1' => [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
-        '2' => [0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111],
-        '3' => [0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110],
-        '4' => [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
-        '5' => [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
-        '6' => [0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110],
-        '7' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
-        '8' => [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
-        '9' => [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100],
-        'A' => [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
-        'B' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110],
-        'C' => [0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110],
-        'D' => [0b11100, 0b10010, 0b10001, 0b10001, 0b10001, 0b10010, 0b11100],
-        'E' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111],
-        'F' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000],
-        'G' => [0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01110],
-        'H' => [0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
-        'I' => [0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
-        'J' => [0b00111, 0b00010, 0b00010, 0b00010, 0b00010, 0b10010, 0b01100],
-        'K' => [0b10001, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010, 0b10001],
-        'L' => [0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111],
-        'M' => [0b10001, 0b11011, 0b10101, 0b10101, 0b10001, 0b10001, 0b10001],
-        'N' => [0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001],
-        'O' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
-        'P' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000],
-        'Q' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10101, 0b10010, 0b01101],
-        'R' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001],
-        'S' => [0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110],
-        'T' => [0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100],
-        'U' => [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
-        'V' => [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01010, 0b00100],
-        'W' => [0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001],
-        'X' => [0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001],
-        'Y' => [0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100],
-        'Z' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111],
-        '-' => [0b00000, 0b00000, 0b00000, 0b11111, 0b00000, 0b00000, 0b00000],
-        '+' => [0b00000, 0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0b00000],
-        ':' => [0b00000, 0b00100, 0b00100, 0b00000, 0b00100, 0b00100, 0b00000],
-        '.' => [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00100, 0b00100],
-        ',' => [0b00000, 0b00000, 0b00000, 0b00000, 0b00100, 0b00100, 0b01000],
-        '/' => [0b00001, 0b00010, 0b00010, 0b00100, 0b01000, 0b01000, 0b10000],
-        '(' => [0b00010, 0b00100, 0b01000, 0b01000, 0b01000, 0b00100, 0b00010],
-        ')' => [0b01000, 0b00100, 0b00010, 0b00010, 0b00010, 0b00100, 0b01000],
-        '#' => [0b01010, 0b01010, 0b11111, 0b01010, 0b11111, 0b01010, 0b01010],
-        '·' | '*' => [0b00000, 0b00000, 0b00100, 0b01110, 0b00100, 0b00000, 0b00000],
+        '0' => [
+            0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110,
+        ],
+        '1' => [
+            0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+        ],
+        '2' => [
+            0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111,
+        ],
+        '3' => [
+            0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110,
+        ],
+        '4' => [
+            0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010,
+        ],
+        '5' => [
+            0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110,
+        ],
+        '6' => [
+            0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110,
+        ],
+        '7' => [
+            0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000,
+        ],
+        '8' => [
+            0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110,
+        ],
+        '9' => [
+            0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100,
+        ],
+        'A' => [
+            0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001,
+        ],
+        'B' => [
+            0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110,
+        ],
+        'C' => [
+            0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110,
+        ],
+        'D' => [
+            0b11100, 0b10010, 0b10001, 0b10001, 0b10001, 0b10010, 0b11100,
+        ],
+        'E' => [
+            0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111,
+        ],
+        'F' => [
+            0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000,
+        ],
+        'G' => [
+            0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01110,
+        ],
+        'H' => [
+            0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001,
+        ],
+        'I' => [
+            0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+        ],
+        'J' => [
+            0b00111, 0b00010, 0b00010, 0b00010, 0b00010, 0b10010, 0b01100,
+        ],
+        'K' => [
+            0b10001, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010, 0b10001,
+        ],
+        'L' => [
+            0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111,
+        ],
+        'M' => [
+            0b10001, 0b11011, 0b10101, 0b10101, 0b10001, 0b10001, 0b10001,
+        ],
+        'N' => [
+            0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001,
+        ],
+        'O' => [
+            0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
+        ],
+        'P' => [
+            0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000,
+        ],
+        'Q' => [
+            0b01110, 0b10001, 0b10001, 0b10001, 0b10101, 0b10010, 0b01101,
+        ],
+        'R' => [
+            0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001,
+        ],
+        'S' => [
+            0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110,
+        ],
+        'T' => [
+            0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100,
+        ],
+        'U' => [
+            0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
+        ],
+        'V' => [
+            0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01010, 0b00100,
+        ],
+        'W' => [
+            0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001,
+        ],
+        'X' => [
+            0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001,
+        ],
+        'Y' => [
+            0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100,
+        ],
+        'Z' => [
+            0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111,
+        ],
+        '-' => [
+            0b00000, 0b00000, 0b00000, 0b11111, 0b00000, 0b00000, 0b00000,
+        ],
+        '+' => [
+            0b00000, 0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0b00000,
+        ],
+        ':' => [
+            0b00000, 0b00100, 0b00100, 0b00000, 0b00100, 0b00100, 0b00000,
+        ],
+        '.' => [
+            0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00100, 0b00100,
+        ],
+        ',' => [
+            0b00000, 0b00000, 0b00000, 0b00000, 0b00100, 0b00100, 0b01000,
+        ],
+        '/' => [
+            0b00001, 0b00010, 0b00010, 0b00100, 0b01000, 0b01000, 0b10000,
+        ],
+        '(' => [
+            0b00010, 0b00100, 0b01000, 0b01000, 0b01000, 0b00100, 0b00010,
+        ],
+        ')' => [
+            0b01000, 0b00100, 0b00010, 0b00010, 0b00010, 0b00100, 0b01000,
+        ],
+        '#' => [
+            0b01010, 0b01010, 0b11111, 0b01010, 0b11111, 0b01010, 0b01010,
+        ],
+        '·' | '*' => [
+            0b00000, 0b00000, 0b00100, 0b01110, 0b00100, 0b00000, 0b00000,
+        ],
         _ => [0; 7],
     }
 }
@@ -299,7 +394,61 @@ pub fn choose_sheet_layout(
         }
     }
 
-    best.map_or((requested_scale.max(1), 1, 1), |b| (b.scale, b.cols, b.rows))
+    best.map_or((requested_scale.max(1), 1, 1), |b| {
+        (b.scale, b.cols, b.rows)
+    })
+}
+
+/// Mayor tamaño que conserva la proporción de `fw`×`fh` y cabe en la hoja a escala 1.
+///
+/// Si el frame original ya cabe, se devuelve tal cual.
+pub fn fit_frame_size(fw: u32, fh: u32, n: usize, rulers: bool) -> (u32, u32) {
+    let n = n.max(1);
+    let fw = fw.max(1);
+    let fh = fh.max(1);
+    if layouts_fit(fw, fh, n, rulers) {
+        return (fw, fh);
+    }
+
+    let mut best = (1u32, 1u32);
+    let mut best_area = 1u32;
+    for cols in 1..=n.min(MAX_COLUMNS) {
+        let rows = n.div_ceil(cols);
+        let (left, top) = margins(rulers);
+        let max_fw = axis_room(cols as u32, left);
+        let max_fh = axis_room(rows as u32, top);
+        let factor = (max_fw as f64 / fw as f64).min(max_fh as f64 / fh as f64);
+        let mut dw = ((fw as f64 * factor).floor() as u32).clamp(1, max_fw);
+        let mut dh = ((fh as f64 * factor).floor() as u32).clamp(1, max_fh);
+        while dw > 1 && !layouts_fit(dw, dh, n, rulers) {
+            dw -= 1;
+            dh = ((fh as u64 * dw as u64) / fw as u64).max(1) as u32;
+        }
+        let area = dw.saturating_mul(dh);
+        if layouts_fit(dw, dh, n, rulers) && area >= best_area {
+            best = (dw, dh);
+            best_area = area;
+        }
+    }
+    best
+}
+
+fn layouts_fit(fw: u32, fh: u32, n: usize, rulers: bool) -> bool {
+    (1..=n.min(MAX_COLUMNS)).any(|cols| {
+        let rows = n.div_ceil(cols);
+        let (sw, sh) = sheet_size(fw, fh, 1, cols, rows, rulers);
+        sw.max(sh) <= MAX_SHEET_PX
+    })
+}
+
+fn axis_room(count: u32, margin: u32) -> u32 {
+    let gaps = count.saturating_add(1).saturating_mul(GAP);
+    MAX_SHEET_PX
+        .saturating_sub(gaps)
+        .checked_div(count.max(1))
+        .unwrap_or(1)
+        .saturating_sub(margin)
+        .max(1)
 }
 
 /// Renderiza una colección arbitraria de frames `(numero_frame_1_based, duracion_ms, lienzo_rgba)`
@@ -408,13 +557,20 @@ pub fn render_frames_contact_sheet(
             }
         }
 
-        // 3. Título del panel: "FRAME N · Dms"
-        let title = format!("frame {frame_num} · {duration_ms}ms");
+        // 3. Título del panel: "frame N · Dms", o el rótulo explícito de la referencia.
+        let fallback = format!("frame {frame_num} · {duration_ms}ms");
+        let title = opts
+            .labels
+            .as_ref()
+            .and_then(|labels| labels.get(i))
+            .map(String::as_str)
+            .filter(|label| !label.is_empty())
+            .unwrap_or(fallback.as_str());
         draw_text_5x7(
             &mut sheet,
             body_x as i32,
             (panel_y + 4) as i32,
-            &title,
+            title,
             TITLE_COLOR,
         );
 
@@ -465,12 +621,13 @@ pub fn render_frames_contact_sheet(
 
 impl SpriteFile {
     /// Genera una hoja de contacto PNG en memoria de los frames seleccionados.
-    pub fn render_contact_sheet(
-        &self,
-        opts: &ContactSheetOptions,
-    ) -> Result<ContactSheetOutput> {
+    pub fn render_contact_sheet(&self, opts: &ContactSheetOptions) -> Result<ContactSheetOutput> {
         let picked = parse_frame_selection(&opts.frames, self.frames.len(), MAX_FRAMES)?;
-        let layer_opt = opts.layer.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        let layer_opt = opts
+            .layer
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
 
         // Validar explícitamente la existencia de la capa antes de iterar.
         if let Some(layer_name) = layer_opt
@@ -499,5 +656,22 @@ impl SpriteFile {
         }
 
         render_frames_contact_sheet(&rendered, self.frames.len(), opts)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn un_frame_pequeno_no_se_reduce() {
+        assert_eq!(fit_frame_size(8, 8, 1, true), (8, 8));
+    }
+
+    #[test]
+    fn un_frame_ancho_cabe_en_la_hoja() {
+        let (dw, dh) = fit_frame_size(1800, 20, 1, false);
+        assert!(dw < 1800, "{dw}x{dh}");
+        assert!(layouts_fit(dw, dh, 1, false), "{dw}x{dh}");
     }
 }

@@ -19,7 +19,7 @@ const VIDEO_EXT: &[&str] = &["mp4", "webm", "mov", "avi", "mkv", "m4v"];
 
 /// Clasifica un archivo por su extensión.
 pub fn media_kind(path: &Path) -> MediaKind {
-    match extension_of(path) {
+    match extension_of(path).as_deref() {
         Some(ext) if ASEPRITE_EXT.contains(&ext) => MediaKind::Aseprite,
         Some(ext) if VIDEO_EXT.contains(&ext) => MediaKind::Video,
         Some(ext) if IMAGE_EXT.contains(&ext) => MediaKind::Image,
@@ -31,8 +31,10 @@ pub(crate) fn is_media_file(path: &Path) -> bool {
     !matches!(media_kind(path), MediaKind::Other)
 }
 
-fn extension_of(path: &Path) -> Option<&str> {
-    path.extension().and_then(|ext| ext.to_str())
+fn extension_of(path: &Path) -> Option<String> {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase)
 }
 
 /// Lee un Markdown y resuelve sus referencias contra el disco.

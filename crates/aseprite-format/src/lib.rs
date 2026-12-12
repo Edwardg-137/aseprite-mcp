@@ -20,7 +20,7 @@ pub use analysis::{
 };
 pub use builder::{LayerSpec, SpriteBuilder};
 pub use contact_sheet::{
-    ContactSheetOptions, ContactSheetOutput, MAX_SHEET_PX, choose_sheet_layout,
+    ContactSheetOptions, ContactSheetOutput, MAX_SHEET_PX, choose_sheet_layout, fit_frame_size,
     render_frames_contact_sheet,
 };
 pub use error::{AsepriteError, Result};

@@ -145,6 +145,7 @@ async fn servidor_mcp_lista_y_ejecuta_las_siete_herramientas_de_inspeccion() {
         "save_skill",
         "save_project_guide",
         "animation_workflow_guide",
+        "view_reference",
         "run_lua_script",
         "list_snapshots",
         "revert_snapshot",

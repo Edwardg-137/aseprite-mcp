@@ -267,6 +267,7 @@ impl AsepriteMcpServer {
             onion_before: params.onion_before.unwrap_or(0),
             onion_after: params.onion_after.unwrap_or(0),
             onion_opacity: params.onion_opacity.unwrap_or(100),
+            labels: None,
         };
 
         let output = match sprite.render_contact_sheet(&opts) {

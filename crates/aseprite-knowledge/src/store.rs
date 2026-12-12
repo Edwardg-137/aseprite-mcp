@@ -468,11 +468,11 @@ impl KnowledgeStore {
         Ok(WorkflowGuide { requested, doc })
     }
 
-    fn skills_dir(&self) -> PathBuf {
+    pub(crate) fn skills_dir(&self) -> PathBuf {
         self.root.join("skills")
     }
 
-    fn projects_dir(&self) -> PathBuf {
+    pub(crate) fn projects_dir(&self) -> PathBuf {
         self.root.join("projects")
     }
 

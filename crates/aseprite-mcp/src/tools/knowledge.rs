@@ -1,18 +1,17 @@
-//! Módulo 9: skills, guías de proyecto y flujo de animación.
-//!
-//! Lee y escribe Markdown con frontmatter. No inspecciona imágenes ni observa
-//! el disco: eso queda para el tramo de referencias.
+//! Módulo 9: skills, guías de proyecto, flujo de animación y referencias.
 
 use std::path::PathBuf;
 
 use aseprite_knowledge::{
-    KnowledgeReading, KnowledgeStore, ListedProject, LoadedDoc, SaveGuide, SaveSkill, SavedDoc,
-    media_kind,
+    KnowledgeReading, KnowledgeStore, ListedProject, LoadedDoc, ReferenceView, SaveGuide,
+    SaveSkill, SavedDoc, media_kind,
 };
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use rmcp::{
     ErrorData as McpError,
     handler::server::wrapper::Parameters,
-    model::CallToolResult,
+    model::{CallToolResult, ContentBlock},
     schemars::{self, JsonSchema},
     tool, tool_router,
 };
@@ -113,6 +112,27 @@ pub struct SaveProjectGuideParams {
     /// Sustituye la guía si ya existe. Por defecto `true`.
     #[serde(default)]
     pub overwrite: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+pub struct ViewReferenceParams {
+    /// Ruta directa del archivo, o ruta relativa dentro del proyecto o de la carpeta de knowledge.
+    pub reference_path: String,
+    /// Proyecto que ayuda a resolver una ruta relativa. Vacío: solo la ruta y el knowledge.
+    #[serde(default)]
+    pub project: Option<String>,
+    /// Frames máximos de la hoja, de 1 a 16. Por defecto 12.
+    #[serde(default)]
+    pub max_frames: Option<i64>,
+    /// Segundo inicial, solo en vídeo. Por defecto 0.
+    #[serde(default)]
+    pub start_sec: Option<f64>,
+    /// Segundo final, solo en vídeo. 0 significa hasta el final.
+    #[serde(default)]
+    pub end_sec: Option<f64>,
+    /// Zoom entero de 1 a 64. 0 elige la escala para que la hoja quepa.
+    #[serde(default)]
+    pub scale: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
@@ -333,6 +353,37 @@ impl AsepriteMcpServer {
             Err(error) => tool_error(error.to_string()),
         }
     }
+
+    #[tool(
+        name = "view_reference",
+        description = "Inspecciona una referencia .aseprite, .ase, .png, .gif o de vídeo. Devuelve la hoja de contacto y los datos técnicos: tamaño, frames, duraciones, etiquetas, capas, colores y límites de los píxeles dibujados. El vídeo necesita ffmpeg en FFMPEG_PATH o en el PATH; si falta, esta llamada falla y el servidor sigue en marcha. reference_path puede ser una ruta directa o un archivo dentro del proyecto.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true
+        )
+    )]
+    async fn view_reference(
+        &self,
+        Parameters(params): Parameters<ViewReferenceParams>,
+    ) -> Result<CallToolResult, McpError> {
+        let store = match self.knowledge_store() {
+            Ok(store) => store,
+            Err(message) => return tool_error(message),
+        };
+        let query = aseprite_knowledge::ReferenceQuery {
+            reference_path: params.reference_path,
+            project: params.project.unwrap_or_default(),
+            max_frames: params.max_frames.unwrap_or(12),
+            start_sec: params.start_sec.unwrap_or(0.0),
+            end_sec: params.end_sec.unwrap_or(0.0),
+            scale: params.scale.unwrap_or(0),
+        };
+        match store.view_reference(&query) {
+            Ok(view) => reference_result(&view),
+            Err(error) => tool_error(error.to_string()),
+        }
+    }
 }
 
 impl AsepriteMcpServer {
@@ -463,6 +514,113 @@ fn resolved_refs(paths: &[PathBuf]) -> Vec<Value> {
             })
         })
         .collect()
+}
+
+fn reference_result(view: &ReferenceView) -> Result<CallToolResult, McpError> {
+    let text = match serde_json::to_string(&reference_json(view)) {
+        Ok(text) => text,
+        Err(error) => return tool_error(format!("Error al serializar respuesta JSON: {error}")),
+    };
+    let image = BASE64_STANDARD.encode(&view.png);
+    Ok(CallToolResult::success(vec![
+        ContentBlock::text(text),
+        ContentBlock::image(image, "image/png"),
+    ]))
+}
+
+fn reference_json(view: &ReferenceView) -> Value {
+    let mut body = Map::new();
+    body.insert("tipo".to_string(), json!(view.kind.clave()));
+    body.insert("formato".to_string(), json!(view.format));
+    body.insert("nombre".to_string(), json!(view.name));
+    body.insert("ruta".to_string(), json!(view.path.display().to_string()));
+    body.insert("ancho".to_string(), json!(view.width));
+    body.insert("alto".to_string(), json!(view.height));
+    if let Some(mode) = &view.mode {
+        body.insert("modo".to_string(), json!(mode));
+    }
+    body.insert("cantidad_frames".to_string(), json!(view.frame_count));
+    body.insert("frames_mostrados".to_string(), json!(view.shown));
+    body.insert("escala".to_string(), scale_json(view.scale));
+    if !view.durations_ms.is_empty() {
+        body.insert("duraciones_ms".to_string(), json!(view.durations_ms));
+    }
+    if !view.tags.is_empty() {
+        body.insert(
+            "etiquetas".to_string(),
+            json!(
+                view.tags
+                    .iter()
+                    .map(|tag| json!({
+                        "nombre": tag.name,
+                        "desde": tag.from_frame,
+                        "hasta": tag.to_frame,
+                        "direccion": tag.direction,
+                    }))
+                    .collect::<Vec<_>>()
+            ),
+        );
+    }
+    if !view.layers.is_empty() {
+        body.insert(
+            "capas".to_string(),
+            json!(
+                view.layers
+                    .iter()
+                    .map(|layer| json!({
+                        "ruta": layer.path,
+                        "visible": layer.visible,
+                        "grupo": layer.group,
+                    }))
+                    .collect::<Vec<_>>()
+            ),
+        );
+    }
+    body.insert("cantidad_colores".to_string(), json!(view.color_count));
+    body.insert("colores".to_string(), json!(view.colors));
+    if !view.bounds.is_empty() {
+        body.insert(
+            "limites".to_string(),
+            json!(
+                view.bounds
+                    .iter()
+                    .map(|bound| json!({
+                        "frame": bound.frame,
+                        "x": bound.x,
+                        "y": bound.y,
+                        "ancho": bound.width,
+                        "alto": bound.height,
+                    }))
+                    .collect::<Vec<_>>()
+            ),
+        );
+    }
+    if let Some(duration) = view.duration_s {
+        body.insert("duracion_s".to_string(), json!(duration));
+    }
+    if let Some(fps) = view.fps {
+        body.insert("fps".to_string(), json!(fps));
+    }
+    if let Some(start) = view.start_s {
+        body.insert("inicio_s".to_string(), json!(start));
+    }
+    if let Some(end) = view.end_s {
+        body.insert("fin_s".to_string(), json!(end));
+    }
+    if !view.marks_s.is_empty() {
+        body.insert("tiempos_s".to_string(), json!(view.marks_s));
+    }
+    body.insert("hoja_ancho".to_string(), json!(view.sheet_width));
+    body.insert("hoja_alto".to_string(), json!(view.sheet_height));
+    Value::Object(body)
+}
+
+fn scale_json(scale: f64) -> Value {
+    if scale.is_finite() && scale.fract() == 0.0 && (0.0..i64::MAX as f64).contains(&scale) {
+        json!(scale as i64)
+    } else {
+        json!((scale * 10_000.0).round() / 10_000.0)
+    }
 }
 
 fn saved_json(message: &str, saved: &SavedDoc) -> Value {

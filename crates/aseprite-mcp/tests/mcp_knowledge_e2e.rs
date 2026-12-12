@@ -77,8 +77,8 @@ async fn el_servidor_expone_el_motor_de_documentos() {
     let tools = client.list_all_tools().await.expect("listar");
     assert_eq!(
         tools.len(),
-        70,
-        "el catálogo debe sumar las cinco herramientas de knowledge"
+        71,
+        "el catálogo debe sumar las seis herramientas de knowledge"
     );
     let names: HashSet<_> = tools.iter().map(|tool| tool.name.to_string()).collect();
     for name in [
@@ -87,13 +87,13 @@ async fn el_servidor_expone_el_motor_de_documentos() {
         "save_skill",
         "save_project_guide",
         "animation_workflow_guide",
+        "view_reference",
     ] {
         assert!(names.contains(name), "falta {name}");
         let tool = tools.iter().find(|tool| tool.name == name).unwrap();
         let description = tool.description.as_deref().unwrap_or("");
         assert!(description.len() > 40, "descripción corta de {name}");
     }
-    assert!(!names.contains("view_reference"));
     assert!(!names.contains("get_skill"));
     assert!(!names.contains("get_project_context"));
     assert!(!names.contains("create_project"));
@@ -318,6 +318,70 @@ async fn el_servidor_expone_el_motor_de_documentos() {
             .unwrap()
             .contains("pingpong")
     );
+
+    let _ = client.cancel().await;
+    server_task.abort();
+}
+
+#[tokio::test]
+async fn view_reference_devuelve_json_y_png() {
+    let root = TempRoot::new();
+    let png = root.0.join("pose.png");
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([0, 180, 40, 255]))
+        .save(&png)
+        .expect("png");
+
+    let (server_io, client_io) = tokio::io::duplex(64 * 1024);
+    let server = AsepriteMcpServer::with_knowledge_root(&root.0);
+    let server_task = tokio::spawn(async move {
+        let running = server.serve(server_io).await.expect("servidor");
+        let _ = running.waiting().await;
+    });
+    let client = TestMcpClient.serve(client_io).await.expect("cliente");
+
+    let seen = client
+        .call_tool(
+            CallToolRequestParams::new("view_reference").with_arguments(
+                json!({ "reference_path": png.to_str().unwrap() })
+                    .as_object()
+                    .cloned()
+                    .unwrap(),
+            ),
+        )
+        .await
+        .expect("ver referencia");
+    assert_ne!(seen.is_error, Some(true), "{}", text_of(&seen));
+    assert_eq!(seen.content.len(), 2);
+    let body = json_of(&seen);
+    assert_eq!(body["tipo"], "imagen");
+    assert_eq!(body["formato"], "png");
+    assert_eq!(body["ancho"], 4);
+    assert_eq!(body["alto"], 4);
+    assert_eq!(body["cantidad_frames"], 1);
+    assert!(
+        body["colores"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|color| color == "#00B428")
+    );
+    let image = seen.content[1].as_image().expect("imagen");
+    assert_eq!(image.mime_type, "image/png");
+    assert!(!image.data.is_empty());
+
+    let missing = client
+        .call_tool(
+            CallToolRequestParams::new("view_reference").with_arguments(
+                json!({ "reference_path": r"..\fuera.png" })
+                    .as_object()
+                    .cloned()
+                    .unwrap(),
+            ),
+        )
+        .await
+        .expect("ruta invalida");
+    assert_eq!(missing.is_error, Some(true));
+    assert!(text_of(&missing).contains(".."));
 
     let _ = client.cancel().await;
     server_task.abort();

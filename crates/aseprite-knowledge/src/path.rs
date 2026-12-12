@@ -96,7 +96,7 @@ fn home_dir() -> Result<PathBuf> {
     ))
 }
 
-fn is_absolute_text(norm: &str) -> bool {
+pub(crate) fn is_absolute_text(norm: &str) -> bool {
     if norm.starts_with('/') || norm.starts_with('\\') {
         return true;
     }
@@ -210,6 +210,42 @@ pub(crate) fn read_sorted(dir: &Path) -> Result<Vec<std::fs::DirEntry>> {
     Ok(entries)
 }
 
+/// `true` si, tras resolver `.` y `..`, todavía queda un `..`.
+///
+/// Una ruta absoluta que sube y se queda en su raíz no cuenta.
+pub(crate) fn keeps_parent_dir(raw: &str) -> bool {
+    let norm = raw.trim().replace('\\', "/");
+    let absolute = is_absolute_text(&norm);
+    let mut stack: Vec<&str> = Vec::new();
+    for part in norm.split('/') {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        if part == ".." {
+            if absolute {
+                let at_root = stack.is_empty() || (stack.len() == 1 && is_drive(stack[0]));
+                if !at_root {
+                    stack.pop();
+                }
+                continue;
+            }
+            if stack.is_empty() || stack.last() == Some(&"..") {
+                stack.push("..");
+            } else {
+                stack.pop();
+            }
+        } else {
+            stack.push(part);
+        }
+    }
+    stack.contains(&"..")
+}
+
+fn is_drive(part: &str) -> bool {
+    let bytes = part.as_bytes();
+    bytes.len() == 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic()
+}
+
 pub(crate) fn append_md(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
     name.push(".md");
@@ -271,5 +307,15 @@ mod tests {
         );
         assert!(parse_csv("").is_empty());
         assert_eq!(parse_csv("a\nb, a"), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn el_padre_que_sigue_fuera_se_rechaza() {
+        assert!(keeps_parent_dir("../secreto.png"));
+        assert!(keeps_parent_dir("foo/../../secreto.png"));
+        assert!(!keeps_parent_dir("foo/../pose.png"));
+        assert!(!keeps_parent_dir("foo..bar.png"));
+        assert!(!keeps_parent_dir("C:/temp/../pose.png"));
+        assert!(!keeps_parent_dir("/../pose.png"));
     }
 }
