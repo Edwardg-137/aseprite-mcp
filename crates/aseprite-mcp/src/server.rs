@@ -46,6 +46,10 @@ Tilemaps y slices:
 - `create_tilemap` crea una capa de tiles y fija la rejilla. `edit_tiles` pinta un tile del tileset (`paint`) o coloca índices en el mapa (`place`). `get_tilemap` lee el tamaño y una celda en memoria.
 - `set_slice` crea o actualiza un slice, su centro de 9-patch y su pivote, o lo borra. `list_slices` los enumera en memoria.
 
+Exportación:
+- `export_sprite` escribe un PNG de un frame o un GIF de la animación, con escala y un color de fondo. `tag` limita los frames. `export_sheet` arma una hoja o guarda cada capa en su PNG. Nada de esto modifica el archivo `.aseprite`.
+- `import_layer` coloca un PNG o un GIF en una capa. Si la capa no existe, la crea.
+
 Flujo de inspección recomendado:
 - Usa `get_sprite_info` para conocer tamaño, capas, duraciones, tags, slices y bounding boxes (`include_bounds=true`).
 - Usa `view_sprite` para inspeccionar visualmente los frames con cuadrícula, reglas de coordenadas y onion-skin opcional.
@@ -81,7 +85,8 @@ impl AsepriteMcpServer {
             + Self::transform_router()
             + Self::palette_router()
             + Self::animation_router()
-            + Self::tiles_router();
+            + Self::tiles_router()
+            + Self::export_router();
         Self {
             tool_router,
             batch: Arc::new(BatchEngine::session()),

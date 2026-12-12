@@ -20,6 +20,7 @@ aseprite-batch = { path = "../aseprite-batch" }
 aseprite-format = { path = "../aseprite-format" }
 base64.workspace = true
 clap.workspace = true
+image.workspace = true
 rmcp.workspace = true
 schemars.workspace = true
 serde.workspace = true

@@ -137,6 +137,9 @@ async fn servidor_mcp_lista_y_ejecuta_las_siete_herramientas_de_inspeccion() {
         "get_tilemap",
         "set_slice",
         "list_slices",
+        "export_sprite",
+        "export_sheet",
+        "import_layer",
     ]
     .into_iter()
     .map(str::to_owned)
