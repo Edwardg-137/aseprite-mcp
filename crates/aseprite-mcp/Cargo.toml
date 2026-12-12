@@ -18,6 +18,7 @@ path = "src/main.rs"
 [dependencies]
 aseprite-batch = { path = "../aseprite-batch" }
 aseprite-format = { path = "../aseprite-format" }
+aseprite-knowledge = { path = "../aseprite-knowledge" }
 base64.workspace = true
 clap.workspace = true
 image.workspace = true

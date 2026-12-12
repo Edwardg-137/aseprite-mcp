@@ -91,6 +91,9 @@ dependencies = [
 [[package]]
 name = "aseprite-knowledge"
 version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
 
 [[package]]
 name = "aseprite-mcp"
@@ -98,6 +101,7 @@ version = "0.1.0"
 dependencies = [
  "aseprite-batch",
  "aseprite-format",
+ "aseprite-knowledge",
  "base64",
  "clap",
  "image",

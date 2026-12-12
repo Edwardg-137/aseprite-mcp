@@ -1,5 +1,6 @@
 //! Servidor principal Model Context Protocol (`AsepriteMcpServer`).
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use aseprite_batch::BatchEngine;
@@ -50,6 +51,12 @@ Exportación:
 - `export_sprite` escribe un PNG de un frame o un GIF de la animación, con escala y un color de fondo. `tag` limita los frames. `export_sheet` arma una hoja o guarda cada capa en su PNG. Nada de esto modifica el archivo `.aseprite`.
 - `import_layer` coloca un PNG o un GIF en una capa. Si la capa no existe, la crea.
 
+Knowledge:
+- Los documentos viven en ASEPRITE_KNOWLEDGE_DIR o, si no está, en ~/.aseprite-mcp/knowledge: skills/<nombre>.md y projects/<proyecto>/project.md, con briefs, guías y refs/ opcional.
+- `list_knowledge` enumera skills y proyectos. `get_knowledge` lee una skill y sus [[wiki-links]], o el contexto de un proyecto si pasas project. No combina las dos lecturas en la misma llamada.
+- `save_skill` y `save_project_guide` escriben Markdown editable. `animation_workflow_guide` devuelve la skill de partida: character, idle, environment, general, o un slug propio.
+- La primera lectura crea esas cuatro skills, en español, si faltan. Una edición a mano no se vuelve a pisar.
+
 Lua y snapshots:
 - `run_lua_script` es el último recurso. No guarda el sprite por su cuenta: si lo modificas, llama a `spr:saveAs(spr.filename)`. Una línea `ERROR:` se trata como fallo.
 - `list_snapshots` muestra el historial de un archivo, del paso más antiguo al más reciente. `revert_snapshot` restaura los bytes previos a ese paso. Si el archivo no existía, restaurar lo borra. El estudio visual llega en una fase posterior.
@@ -64,6 +71,8 @@ Flujo de inspección recomendado:
 pub struct AsepriteMcpServer {
     tool_router: ToolRouter<Self>,
     pub(crate) batch: Arc<BatchEngine>,
+    /// `None` lee `ASEPRITE_KNOWLEDGE_DIR` en cada llamada de knowledge.
+    pub(crate) knowledge_root: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for AsepriteMcpServer {
@@ -83,6 +92,15 @@ impl Default for AsepriteMcpServer {
 impl AsepriteMcpServer {
     /// Construye una nueva instancia del servidor MCP con el catálogo de herramientas registrado.
     pub fn new() -> Self {
+        Self::assemble(None)
+    }
+
+    /// Usa `root` como carpeta de knowledge en lugar de `ASEPRITE_KNOWLEDGE_DIR`.
+    pub fn with_knowledge_root(root: impl Into<PathBuf>) -> Self {
+        Self::assemble(Some(root.into()))
+    }
+
+    fn assemble(knowledge_root: Option<PathBuf>) -> Self {
         let tool_router = Self::inspect_router()
             + Self::canvas_router()
             + Self::draw_router()
@@ -91,10 +109,12 @@ impl AsepriteMcpServer {
             + Self::animation_router()
             + Self::tiles_router()
             + Self::export_router()
+            + Self::knowledge_router()
             + Self::control_router();
         Self {
             tool_router,
             batch: Arc::new(BatchEngine::session()),
+            knowledge_root,
         }
     }
 }

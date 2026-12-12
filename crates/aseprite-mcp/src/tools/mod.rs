@@ -12,6 +12,7 @@ pub mod control;
 pub mod draw;
 pub mod export;
 pub mod inspect;
+pub mod knowledge;
 pub mod palette;
 pub(crate) mod pixel_font;
 pub mod tiles;

@@ -1,0 +1,398 @@
+//! El motor de documentos usa un directorio temporal. No toca el knowledge del usuario.
+
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use aseprite_knowledge::{KnowledgeStore, SaveGuide, SaveSkill};
+
+struct Scratch {
+    path: PathBuf,
+    store: KnowledgeStore,
+}
+
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "aseprite-knowledge-{name}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("reloj")
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("carpeta temporal");
+        let store = KnowledgeStore::new(&path).expect("store");
+        Self { path, store }
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+fn save_skill<'a>(
+    name: &'a str,
+    content: &'a str,
+    title: &'a str,
+    tags: &'a str,
+    linked: &'a str,
+    attach: &'a str,
+    overwrite: bool,
+) -> SaveSkill<'a> {
+    SaveSkill {
+        name,
+        content,
+        title,
+        tags,
+        linked_skills: linked,
+        attach_references: attach,
+        copy_references: true,
+        overwrite,
+    }
+}
+
+#[test]
+fn inicializa_cuatro_skills_en_espanol_y_no_pisa_ediciones() {
+    let scratch = Scratch::new("init");
+    scratch.store.ensure_initialized().expect("init");
+    let skills = scratch.path.join("skills");
+    for slug in ["character", "idle", "environment", "general"] {
+        assert!(skills.join(format!("{slug}.md")).is_file(), "falta {slug}");
+    }
+    assert!(skills.join("refs").is_dir());
+    assert!(scratch.path.join("projects").is_dir());
+
+    let docs = scratch.store.list_skills().expect("listar");
+    let titles = docs
+        .iter()
+        .map(|doc| (doc.slug.as_str(), doc.title.as_str()))
+        .collect::<Vec<_>>();
+    assert!(titles.contains(&("character", "Animación de personajes")));
+    assert!(titles.contains(&("idle", "Bucles de espera y respiración")));
+    assert!(titles.contains(&("environment", "Animación de entorno y fondo")));
+    assert!(titles.contains(&("general", "Principios generales de animación")));
+
+    let character = docs.iter().find(|doc| doc.slug == "character").unwrap();
+    assert_eq!(character.linked_skills, vec!["idle", "general"]);
+    for tool in [
+        "erase_region",
+        "view_sprite",
+        "copy_frames",
+        "audit_animation",
+        "set_frame_duration",
+    ] {
+        assert!(character.body.contains(tool), "character no cita {tool}");
+    }
+    assert!(character.body.contains("poses clave"));
+    for absent in [
+        "render_onion_skin",
+        "animation_sanitize",
+        "quantize_to_palette",
+        "view_reference",
+    ] {
+        assert!(!character.body.contains(absent), "character cita {absent}");
+    }
+
+    let idle_path = skills.join("idle.md");
+    let original = std::fs::read_to_string(&idle_path).unwrap();
+    std::fs::write(
+        &idle_path,
+        format!("{original}\n- Regla manual de prueba.\n"),
+    )
+    .unwrap();
+    scratch.store.ensure_initialized().expect("reinit");
+    let guide = scratch.store.workflow("idle").unwrap();
+    let doc = guide.doc.expect("idle");
+    assert!(doc.body.contains("Regla manual de prueba."));
+    assert!(doc.body.contains("compare_frames"));
+    assert!(doc.body.contains("pingpong"));
+}
+
+#[test]
+fn la_red_resuelve_wikilinks_corta_ciclos_y_filtra() {
+    let scratch = Scratch::new("red");
+    scratch
+        .store
+        .save_skill(save_skill(
+            "salto_base",
+            "1. Anticipación agachado (2px).",
+            "Salto Base",
+            "salto, movimiento",
+            "salto_golpe_humano",
+            "",
+            true,
+        ))
+        .unwrap();
+    scratch
+        .store
+        .save_skill(save_skill(
+            "salto_golpe_humano",
+            "En el punto más alto del [[salto_base]], un smear.\n\n```\n[[no_contar]]\n```\n",
+            "Salto con Golpe Humano",
+            "combate, salto, humano",
+            "character",
+            "",
+            true,
+        ))
+        .unwrap();
+
+    let reading = scratch
+        .store
+        .read_skill("salto_golpe_humano", true, 2)
+        .unwrap();
+    let slugs = reading
+        .documents
+        .iter()
+        .map(|doc| doc.doc.slug.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(slugs[0], "salto_golpe_humano");
+    assert_eq!(reading.documents[0].role.clave(), "principal");
+    assert!(slugs.contains(&"salto_base"));
+    assert!(slugs.contains(&"character"));
+    assert!(slugs.contains(&"idle"));
+    assert!(slugs.contains(&"general"));
+    assert!(!slugs.contains(&"no_contar"));
+    assert_eq!(
+        slugs.len(),
+        slugs.iter().collect::<std::collections::HashSet<_>>().len()
+    );
+
+    let shallow = scratch
+        .store
+        .read_skill("salto_golpe_humano", false, 2)
+        .unwrap();
+    assert_eq!(shallow.documents.len(), 1);
+    assert!(
+        shallow.documents[0]
+            .doc
+            .linked_skills
+            .contains(&"character".to_string())
+    );
+
+    let by_tag = scratch.store.matching_skills("", "humano").unwrap();
+    assert_eq!(by_tag.len(), 1);
+    assert_eq!(by_tag[0].slug, "salto_golpe_humano");
+    let by_query = scratch.store.matching_skills("agachado", "").unwrap();
+    assert_eq!(by_query.len(), 1);
+    assert_eq!(by_query[0].slug, "salto_base");
+
+    let missing = scratch
+        .store
+        .save_skill(save_skill(
+            "hueca",
+            "Ver [[no_existe]].",
+            "",
+            "",
+            "",
+            "",
+            true,
+        ))
+        .unwrap();
+    assert_eq!(missing.slug, "hueca");
+    let hole = scratch.store.read_skill("hueca", true, 2).unwrap();
+    assert_eq!(hole.missing, vec!["no_existe".to_string()]);
+
+    let fallback = scratch.store.workflow("no-existe").unwrap();
+    assert_eq!(fallback.requested, "no-existe");
+    assert_eq!(fallback.doc.unwrap().slug, "general");
+}
+
+#[test]
+fn el_proyecto_hereda_el_brief_y_descubre_refs() {
+    let scratch = Scratch::new("proyecto");
+    scratch
+        .store
+        .save_project_guide(SaveGuide {
+            project: "Jumper-the-game",
+            target: "project",
+            content: "Resolución base 48x48, paleta DawnBringer16, luz arriba-izquierda.",
+            title: "",
+            tags: "platformer, 16bit",
+            linked_skills: "general",
+            attach_references: "",
+            copy_references: true,
+            is_entity_folder: false,
+            overwrite: true,
+        })
+        .unwrap();
+    scratch
+        .store
+        .save_project_guide(SaveGuide {
+            project: "Jumper-the-game",
+            target: "personaje1",
+            content: "Altura 36px, bufanda roja de 4px que sigue [[idle]].",
+            title: "",
+            tags: "protagonista",
+            linked_skills: "",
+            attach_references: "",
+            copy_references: true,
+            is_entity_folder: true,
+            overwrite: true,
+        })
+        .unwrap();
+    let refs = scratch
+        .path
+        .join("projects")
+        .join("Jumper-the-game")
+        .join("personaje1")
+        .join("refs");
+    std::fs::create_dir_all(&refs).unwrap();
+    std::fs::write(refs.join("pose_base.png"), b"png").unwrap();
+    scratch
+        .store
+        .save_project_guide(SaveGuide {
+            project: "Jumper-the-game",
+            target: "personaje1/ataque_aereo",
+            content: "Usa smear blanco en el frame 3.",
+            title: "",
+            tags: "",
+            linked_skills: "character",
+            attach_references: "",
+            copy_references: true,
+            is_entity_folder: false,
+            overwrite: true,
+        })
+        .unwrap();
+
+    let reading = scratch
+        .store
+        .read_project("Jumper-the-game", "personaje1/ataque_aereo", true, 2)
+        .unwrap();
+    let bodies = reading
+        .documents
+        .iter()
+        .map(|doc| doc.doc.body.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(bodies.contains("DawnBringer16"));
+    assert!(bodies.contains("bufanda roja"));
+    assert!(bodies.contains("smear blanco en el frame 3"));
+    assert!(bodies.contains("poses clave"));
+    let roles = reading
+        .documents
+        .iter()
+        .map(|doc| doc.role.clave())
+        .collect::<Vec<_>>();
+    assert!(roles.contains(&"proyecto"));
+    assert!(roles.contains(&"brief"));
+    assert!(roles.contains(&"guia"));
+    assert!(roles.contains(&"enlace"));
+    assert!(reading.documents.iter().any(|doc| {
+        doc.doc
+            .resolved_refs
+            .iter()
+            .any(|path| path.ends_with(Path::new("pose_base.png")))
+    }));
+
+    let listed = scratch
+        .store
+        .matching_projects("Jumper-the-game", "", "")
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    assert!(
+        listed[0]
+            .folders
+            .iter()
+            .any(|folder| folder == "personaje1")
+    );
+    assert!(
+        listed[0]
+            .guides
+            .iter()
+            .any(|guide| guide.slug.contains("ataque_aereo"))
+    );
+    assert!(
+        listed[0]
+            .media
+            .iter()
+            .any(|media| media.contains("pose_base.png"))
+    );
+}
+
+#[test]
+fn guardar_copia_referencias_y_rechaza_rutas_peligrosas() {
+    let scratch = Scratch::new("rutas");
+    let source = scratch.path.join("origen.png");
+    std::fs::write(&source, b"png").unwrap();
+    let saved = scratch
+        .store
+        .save_skill(save_skill(
+            "combat/corte",
+            "Un tajo.",
+            "",
+            "combate",
+            "character",
+            &source.display().to_string(),
+            true,
+        ))
+        .unwrap();
+    assert_eq!(saved.references, 1);
+    assert_eq!(saved.slug, "combat/corte");
+    assert!(saved.path.is_file());
+    let copied = scratch
+        .path
+        .join("skills")
+        .join("combat")
+        .join("refs")
+        .join("origen.png");
+    assert!(copied.is_file());
+    let text = std::fs::read_to_string(&saved.path).unwrap();
+    assert!(text.contains("refs/origen.png"));
+    assert!(text.contains("title: \"Corte\""));
+
+    let blocked =
+        scratch
+            .store
+            .save_skill(save_skill("combat/corte", "otro", "", "", "", "", false));
+    assert!(blocked.unwrap_err().to_string().contains("overwrite"));
+    assert!(
+        std::fs::read_to_string(&saved.path)
+            .unwrap()
+            .contains("Un tajo.")
+    );
+
+    let traversal =
+        scratch
+            .store
+            .save_skill(save_skill("mala", "no", "", "", "", "../secreto.png", true));
+    assert!(traversal.unwrap_err().to_string().contains(".."));
+    assert!(!scratch.path.join("skills").join("mala.md").is_file());
+
+    assert!(
+        scratch
+            .store
+            .save_skill(save_skill("../fuera", "no", "", "", "", "", true))
+            .is_err()
+    );
+    assert!(
+        scratch
+            .store
+            .save_skill(save_skill(r"C:\fuera", "no", "", "", "", "", true))
+            .unwrap_err()
+            .to_string()
+            .contains("absoluta")
+    );
+    assert!(
+        scratch
+            .store
+            .save_project_guide(SaveGuide {
+                project: "",
+                target: "",
+                content: "x",
+                title: "",
+                tags: "",
+                linked_skills: "",
+                attach_references: "",
+                copy_references: true,
+                is_entity_folder: false,
+                overwrite: true,
+            })
+            .is_err()
+    );
+    assert!(scratch.store.read_skill("", true, 2).is_err());
+    assert!(scratch.store.read_skill("character", true, 9).is_err());
+    assert!(scratch.store.workflow(r"..\general").is_err());
+}
