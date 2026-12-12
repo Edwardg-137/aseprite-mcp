@@ -8,6 +8,7 @@ use serde::Serialize;
 
 pub mod animation;
 pub mod canvas;
+pub mod control;
 pub mod draw;
 pub mod export;
 pub mod inspect;

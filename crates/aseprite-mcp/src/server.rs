@@ -50,6 +50,10 @@ Exportación:
 - `export_sprite` escribe un PNG de un frame o un GIF de la animación, con escala y un color de fondo. `tag` limita los frames. `export_sheet` arma una hoja o guarda cada capa en su PNG. Nada de esto modifica el archivo `.aseprite`.
 - `import_layer` coloca un PNG o un GIF en una capa. Si la capa no existe, la crea.
 
+Lua y snapshots:
+- `run_lua_script` es el último recurso. No guarda el sprite por su cuenta: si lo modificas, llama a `spr:saveAs(spr.filename)`. Una línea `ERROR:` se trata como fallo.
+- `list_snapshots` muestra el historial de un archivo, del paso más antiguo al más reciente. `revert_snapshot` restaura los bytes previos a ese paso. Si el archivo no existía, restaurar lo borra. El estudio visual llega en una fase posterior.
+
 Flujo de inspección recomendado:
 - Usa `get_sprite_info` para conocer tamaño, capas, duraciones, tags, slices y bounding boxes (`include_bounds=true`).
 - Usa `view_sprite` para inspeccionar visualmente los frames con cuadrícula, reglas de coordenadas y onion-skin opcional.
@@ -86,7 +90,8 @@ impl AsepriteMcpServer {
             + Self::palette_router()
             + Self::animation_router()
             + Self::tiles_router()
-            + Self::export_router();
+            + Self::export_router()
+            + Self::control_router();
         Self {
             tool_router,
             batch: Arc::new(BatchEngine::session()),

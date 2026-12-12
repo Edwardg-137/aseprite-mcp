@@ -140,6 +140,9 @@ async fn servidor_mcp_lista_y_ejecuta_las_siete_herramientas_de_inspeccion() {
         "export_sprite",
         "export_sheet",
         "import_layer",
+        "run_lua_script",
+        "list_snapshots",
+        "revert_snapshot",
     ]
     .into_iter()
     .map(str::to_owned)

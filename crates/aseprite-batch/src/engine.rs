@@ -10,7 +10,7 @@ use crate::diff::{PixelDiff, diff_sprite_bytes};
 use crate::error::BatchError;
 use crate::lock::{FileLockGuard, FileLockMap, canonical_sprite_key};
 use crate::lua::validate_sprite_path;
-use crate::runner::{AsepriteRunner, ProcessSpawner, TokioSpawner};
+use crate::runner::{AsepriteRunner, CommandOutput, ProcessSpawner, TokioSpawner};
 use crate::snapshot::{SnapshotInfo, SnapshotStore, replace_file_atomic};
 
 const EVENT_CAPACITY: usize = 64;
@@ -133,6 +133,14 @@ impl<S: ProcessSpawner + std::fmt::Debug> BatchEngine<S> {
     /// Historial del sprite, del paso más antiguo al más reciente.
     pub fn list_snapshots(&self, path: &Path) -> Vec<SnapshotInfo> {
         self.snapshots.list(path)
+    }
+
+    /// Ejecuta Lua sin abrir un sprite y sin guardar un snapshot.
+    ///
+    /// Sirve para un script que no parte de un `.aseprite`. Si el script
+    /// imprime una línea `ERROR:`, el resultado es un error.
+    pub async fn run_script(&self, script: &str) -> Result<CommandOutput, BatchError> {
+        self.runner.execute_script(script, None).await
     }
 
     /// Ejecuta un script con snapshot previo, diff posterior y evento.
