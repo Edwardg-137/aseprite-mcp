@@ -305,6 +305,101 @@ fn soltar_bytes_escribe_refs_junto_al_md_y_no_pisa() {
 }
 
 #[test]
+fn la_vista_muestra_la_hoja_de_la_referencia_sin_reescribir_el_md() {
+    let scratch = Scratch::new("vista");
+    let verde = png_solido([0, 180, 40, 255]);
+    let rojo = png_solido([200, 0, 0, 255]);
+    scratch
+        .store
+        .deposit_skill_reference("nota", "punto.png", &verde)
+        .unwrap();
+    let antes = std::fs::read(scratch.path.join("skills").join("refs").join("punto.png")).unwrap();
+    let view = scratch
+        .store
+        .view_skill_reference("nota", "refs/punto.png")
+        .unwrap();
+    assert_eq!(view.width, 2);
+    assert_eq!(view.height, 2);
+    assert!(view.png.starts_with(b"\x89PNG"));
+    assert!(
+        view.colors.iter().any(|color| color == "#00B428"),
+        "{:?}",
+        view.colors
+    );
+    assert!(!scratch.path.join("skills").join("nota.md").exists());
+    assert_eq!(
+        std::fs::read(scratch.path.join("skills").join("refs").join("punto.png")).unwrap(),
+        antes
+    );
+
+    scratch
+        .store
+        .deposit_skill_reference("equipo/nota", "punto.png", &rojo)
+        .unwrap();
+    let anidada = scratch
+        .store
+        .view_skill_reference("equipo/nota", "refs/punto.png")
+        .unwrap();
+    assert!(
+        anidada.colors.iter().any(|color| color == "#C80000"),
+        "{:?}",
+        anidada.colors
+    );
+
+    scratch
+        .store
+        .deposit_guide_reference("demo", "", "clip.png", &verde)
+        .unwrap();
+    let guia = scratch
+        .store
+        .view_guide_reference("demo", "", "refs/clip.png")
+        .unwrap();
+    assert_eq!(guia.width, 2);
+    assert!(
+        !scratch
+            .path
+            .join("projects")
+            .join("demo")
+            .join("project.md")
+            .exists()
+    );
+
+    for referencia in ["..", "a/../b.png", "C:/fuera.png", "   "] {
+        let error = scratch
+            .store
+            .view_skill_reference("nota", referencia)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("..") || error.contains("absoluta") || error.contains("vacía"),
+            "{referencia}: {error}"
+        );
+    }
+    std::fs::write(
+        scratch.path.join("skills").join("refs").join("notas.txt"),
+        b"hola",
+    )
+    .unwrap();
+    let texto = scratch
+        .store
+        .view_skill_reference("nota", "refs/notas.txt")
+        .unwrap_err()
+        .to_string();
+    assert!(texto.contains(".txt"), "{texto}");
+}
+
+fn png_solido(color: [u8; 4]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    image::RgbaImage::from_pixel(2, 2, image::Rgba(color))
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+    bytes
+}
+
+#[test]
 fn la_red_resuelve_wikilinks_corta_ciclos_y_filtra() {
     let scratch = Scratch::new("red");
     scratch

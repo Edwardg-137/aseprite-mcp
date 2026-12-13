@@ -528,7 +528,7 @@ fn reference_result(view: &ReferenceView) -> Result<CallToolResult, McpError> {
     ]))
 }
 
-fn reference_json(view: &ReferenceView) -> Value {
+pub(crate) fn reference_json(view: &ReferenceView) -> Value {
     let mut body = Map::new();
     body.insert("tipo".to_string(), json!(view.kind.clave()));
     body.insert("formato".to_string(), json!(view.format));

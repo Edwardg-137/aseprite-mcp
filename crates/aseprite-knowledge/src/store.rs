@@ -12,10 +12,11 @@ use crate::model::{
     WorkflowGuide,
 };
 use crate::path::{
-    append_md, clean_md_name, contains_parent_segment, dedupe, forward_relative, is_inside,
-    leaf_name, normalize_skill_ref, parse_csv, path_key, read_sorted, resolve_inside, resolve_root,
-    same_path, title_from_slug,
+    append_md, clean_md_name, contains_parent_segment, dedupe, forward_relative, is_absolute_text,
+    is_inside, leaf_name, normalize_skill_ref, parse_csv, path_key, read_sorted, resolve_inside,
+    resolve_root, same_path, title_from_slug,
 };
+use crate::{ReferenceQuery, ReferenceView};
 
 /// Carpeta de documentos Markdown.
 #[derive(Debug, Clone)]
@@ -570,6 +571,70 @@ impl KnowledgeStore {
         self.ensure_initialized()?;
         let (_name, _target, doc_dir) = self.skill_location(name)?;
         write_new_reference(&doc_dir, file_name, bytes)
+    }
+
+    /// Inspecciona una referencia de la skill con `view_reference`. No toca el Markdown.
+    pub fn view_skill_reference(&self, name: &str, reference: &str) -> Result<ReferenceView> {
+        self.ensure_initialized()?;
+        let (_name, _target, doc_dir) = self.skill_location(name)?;
+        self.view_attached(&doc_dir, reference)
+    }
+
+    /// Inspecciona una referencia de la guía con `view_reference`. No toca el Markdown.
+    pub fn view_guide_reference(
+        &self,
+        project: &str,
+        target: &str,
+        reference: &str,
+    ) -> Result<ReferenceView> {
+        self.ensure_initialized()?;
+        let spot = self.guide_spot(project, target, false)?;
+        self.view_attached(&spot.doc_dir, reference)
+    }
+
+    fn view_attached(&self, doc_dir: &Path, reference: &str) -> Result<ReferenceView> {
+        let path = self.file_of_reference(doc_dir, reference)?;
+        // Mismos valores por defecto que la herramienta view_reference.
+        self.view_reference(&ReferenceQuery {
+            reference_path: path.to_string_lossy().into_owned(),
+            project: String::new(),
+            max_frames: 12,
+            start_sec: 0.0,
+            end_sec: 0.0,
+            scale: 0,
+        })
+    }
+
+    fn file_of_reference(&self, doc_dir: &Path, raw: &str) -> Result<PathBuf> {
+        let cleaned = raw.trim();
+        if cleaned.is_empty() {
+            return Err(KnowledgeError::message("La ruta no puede estar vacía"));
+        }
+        if cleaned.contains('\0') {
+            return Err(KnowledgeError::message("La ruta contiene un byte nulo"));
+        }
+        if contains_parent_segment(cleaned) {
+            return Err(KnowledgeError::message(format!(
+                "La ruta '{cleaned}' no puede contener '..'"
+            )));
+        }
+        let norm = cleaned.replace('\\', "/");
+        if is_absolute_text(&norm) {
+            return Err(KnowledgeError::message(format!(
+                "La ruta '{cleaned}' es absoluta"
+            )));
+        }
+        let candidates = [
+            doc_dir.join(cleaned),
+            doc_dir.join("refs").join(cleaned),
+            self.root.join(cleaned),
+        ];
+        candidates
+            .into_iter()
+            .find(|candidate| candidate.is_file())
+            .ok_or_else(|| {
+                KnowledgeError::message(format!("No se encontró la referencia '{cleaned}'"))
+            })
     }
 
     /// Escribe bytes en `refs/` junto al `.md` de la guía. No toca el Markdown.

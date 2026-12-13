@@ -32,6 +32,9 @@ nav { display: flex; gap: 0.4rem; margin: 0.6rem 0; }
 #grafo { display: block; width: 100%; height: 220px; margin-bottom: 0.6rem; background: #fff; border: 1px solid #ccc; }
 #grafo text { font: 12px sans-serif; fill: #1c1c1c; }
 #rotos { min-height: 1.2rem; color: #a32020; }
+#vista-refs { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+#vista-hoja { image-rendering: pixelated; background: #fff; margin-top: 0.4rem; }
+#vista-datos { white-space: pre-wrap; font: 12px/1.4 ui-monospace, monospace; }
 </style>
 </head>
 <body>
@@ -113,6 +116,10 @@ nav { display: flex; gap: 0.4rem; margin: 0.6rem 0; }
       <textarea id="cuerpo" aria-label="Markdown" spellcheck="false"></textarea>
       <div id="sugerencias"></div>
       <button type="submit">Guardar</button>
+      <h2>Vista del agente</h2>
+      <div id="vista-refs"></div>
+      <img id="vista-hoja" alt="Hoja de contacto" hidden>
+      <pre id="vista-datos"></pre>
     </form>
   </div>
 </section>
@@ -228,6 +235,7 @@ document.getElementById("guardar-forma").addEventListener("drop", (event) => {
   }
   soltarReferencia(archivo);
 });
+document.getElementById("k-refs").addEventListener("input", pintarVistaRefs);
 document.getElementById("cuerpo").addEventListener("input", sugerir);
 document.getElementById("cuerpo").addEventListener("keyup", sugerir);
 document.getElementById("cuerpo").addEventListener("click", sugerir);
@@ -284,6 +292,43 @@ function anotarRef(ruta) {
   const partes = campo.value.split(",").map((item) => item.trim()).filter(Boolean);
   if (!partes.includes(ruta)) partes.push(ruta);
   campo.value = partes.join(", ");
+  pintarVistaRefs();
+}
+
+function pintarVistaRefs() {
+  const caja = document.getElementById("vista-refs");
+  caja.replaceChildren();
+  const refs = document.getElementById("k-refs").value.split(",").map((item) => item.trim()).filter(Boolean);
+  for (const ref of refs) {
+    const boton = document.createElement("button");
+    boton.type = "button";
+    boton.textContent = ref;
+    boton.addEventListener("click", () => verReferencia(ref));
+    caja.append(boton);
+  }
+}
+
+function verReferencia(ref) {
+  const nombre = document.getElementById("k-nombre").value.trim();
+  const clase = document.getElementById("k-clase").value;
+  if (!nombre || (clase !== "skill" && clase !== "proyecto")) {
+    estado.textContent = "Abre una skill o un proyecto antes de ver la referencia";
+    return;
+  }
+  enviar({
+    conocimiento: "ver",
+    clase: clase,
+    nombre: nombre,
+    destino: document.getElementById("k-destino").value.trim(),
+    referencia: ref
+  });
+}
+
+function limpiarVista() {
+  const hoja = document.getElementById("vista-hoja");
+  hoja.removeAttribute("src");
+  hoja.hidden = true;
+  document.getElementById("vista-datos").textContent = "";
 }
 
 function cambiarZoom(delta) {
@@ -784,7 +829,17 @@ function aplicarConocimiento(data) {
     document.getElementById("k-refs").value = data.refs || "";
     document.getElementById("cuerpo").value = data.cuerpo || "";
     mostrarDestino();
+    limpiarVista();
+    pintarVistaRefs();
     estado.textContent = data.titulo || data.nombre || "Documento";
+    return;
+  }
+  if (data.accion === "vista") {
+    const hoja = document.getElementById("vista-hoja");
+    hoja.src = "data:image/png;base64," + (data.png || "");
+    hoja.hidden = false;
+    document.getElementById("vista-datos").textContent = JSON.stringify(data.datos || {}, null, 2);
+    estado.textContent = "Vista del agente: " + (data.referencia || "");
     return;
   }
   if (data.accion === "grafo") {

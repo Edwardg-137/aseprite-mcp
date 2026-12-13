@@ -10,6 +10,8 @@ use std::sync::Arc;
 use aseprite_batch::{BatchEngine, MutationEvent, validate_sprite_path};
 use aseprite_format::SpriteFile;
 use aseprite_knowledge::{KnowledgeStore, SaveGuide, SaveSkill};
+
+use crate::tools::knowledge::reference_json;
 use axum::Router;
 use axum::body::to_bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -420,6 +422,7 @@ async fn conocimiento(root: Option<&Path>, accion: &str, value: &Value) -> Strin
     let etiquetas = texto(value, "etiquetas").unwrap_or("").to_string();
     let skills = texto(value, "skills").unwrap_or("").to_string();
     let refs = texto(value, "refs").unwrap_or("").to_string();
+    let referencia = texto(value, "referencia").unwrap_or("").to_string();
     let cuerpo = texto(value, "cuerpo").unwrap_or("").to_string();
     match tokio::task::spawn_blocking(move || {
         let store = abrir_conocimiento(root.as_deref())?;
@@ -440,7 +443,8 @@ async fn conocimiento(root: Option<&Path>, accion: &str, value: &Value) -> Strin
                     cuerpo: &cuerpo,
                 },
             ),
-            _ => Err("conocimiento admite listar, leer, guardar o grafo".to_string()),
+            "ver" => ver_referencia(&store, &clase, &nombre, &destino, &referencia),
+            _ => Err("conocimiento admite listar, leer, guardar, grafo o ver".to_string()),
         }
     })
     .await
@@ -589,6 +593,32 @@ fn guardar_conocimiento(store: &KnowledgeStore, edicion: &Edicion<'_>) -> Result
         "mensaje": "Documento guardado",
     }))
     .map_err(|error| format!("No se pudo serializar el guardado: {error}"))
+}
+
+fn ver_referencia(
+    store: &KnowledgeStore,
+    clase: &str,
+    nombre: &str,
+    destino: &str,
+    referencia: &str,
+) -> Result<String, String> {
+    let view = match clase {
+        "skill" => store
+            .view_skill_reference(nombre, referencia)
+            .map_err(|error| error.to_string())?,
+        "proyecto" => store
+            .view_guide_reference(nombre, destino, referencia)
+            .map_err(|error| error.to_string())?,
+        _ => return Err("clase admite skill o proyecto".to_string()),
+    };
+    serde_json::to_string(&json!({
+        "tipo": "conocimiento",
+        "accion": "vista",
+        "referencia": referencia,
+        "datos": reference_json(&view),
+        "png": BASE64_STANDARD.encode(&view.png),
+    }))
+    .map_err(|error| format!("No se pudo serializar la vista: {error}"))
 }
 
 async fn restaurar(batch: &BatchEngine, ruta: &str, id: &str) -> Option<String> {

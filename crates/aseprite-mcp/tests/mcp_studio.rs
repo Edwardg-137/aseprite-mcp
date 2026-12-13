@@ -144,6 +144,8 @@ async fn el_estudio_cede_el_puerto_ocupado_y_el_websocket_recibe_la_mutacion() {
     assert!(pagina.contains("id=\"cuerpo\""));
     assert!(pagina.contains("id=\"grafo\""));
     assert!(pagina.contains("data-soltar=\"referencia\""));
+    assert!(pagina.contains("Vista del agente"));
+    assert!(pagina.contains("id=\"vista-hoja\""));
 
     let mut socket = conectar_eventos(port).await;
 
@@ -563,6 +565,8 @@ async fn soltar_un_png_en_la_skill_escribe_refs_y_el_socket_sigue() {
     assert!(pagina.contains("id=\"cuerpo\""));
     assert!(pagina.contains("id=\"grafo\""));
     assert!(pagina.contains("data-soltar=\"referencia\""));
+    assert!(pagina.contains("Vista del agente"));
+    assert!(pagina.contains("id=\"vista-hoja\""));
 
     let mut socket = conectar_eventos(studio_port).await;
     let png = b"\x89PNG\r\n\x1a\npunto";
@@ -622,6 +626,94 @@ async fn soltar_un_png_en_la_skill_escribe_refs_y_el_socket_sigue() {
     let _ = client.cancel().await;
     server_task.abort();
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn la_vista_del_agente_devuelve_la_hoja_y_el_socket_sigue() {
+    let port = puerto_libre().await;
+    let root =
+        std::env::temp_dir().join(format!("aseprite-mcp-vista-{}-{port}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (server_io, client_io) = tokio::io::duplex(64 * 1024);
+    let server = AsepriteMcpServer::with_studio_port_and_knowledge(port, &root);
+    let server_task = tokio::spawn(async move {
+        let running = server.serve(server_io).await.expect("servidor");
+        let _ = running.waiting().await;
+    });
+    let client = TestMcpClient.serve(client_io).await.expect("cliente");
+    let opened = client
+        .call_tool(
+            CallToolRequestParams::new("studio_control")
+                .with_arguments(json!({ "action": "open" }).as_object().cloned().unwrap()),
+        )
+        .await
+        .expect("abrir estudio");
+    assert_ne!(opened.is_error, Some(true), "{}", text_of(&opened));
+    let body: Value = serde_json::from_str(&text_of(&opened)).unwrap();
+    let studio_port = body["puerto"].as_u64().unwrap() as u16;
+    let mut socket = conectar_eventos(studio_port).await;
+
+    let png = png_solido();
+    let puesto = post_referencia(
+        studio_port,
+        "clase=skill&nombre=nota&destino=&archivo=punto.png",
+        &png,
+    )
+    .await;
+    let doc: Value = serde_json::from_str(cuerpo_http(&puesto).trim()).unwrap();
+    assert_eq!(doc["refs"], "refs/punto.png", "{puesto}");
+
+    enviar_texto(
+        &mut socket,
+        r#"{"conocimiento":"ver","clase":"skill","nombre":"nota","referencia":"refs/punto.png"}"#,
+    )
+    .await;
+    let vista = leer_tipo(&mut socket, "conocimiento").await;
+    let doc: Value = serde_json::from_str(&vista).unwrap();
+    assert_eq!(doc["accion"], "vista");
+    assert_eq!(doc["datos"]["ancho"], 2);
+    assert_eq!(doc["datos"]["alto"], 2);
+    assert!(
+        doc["datos"]["colores"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|color| color == "#00B428"),
+        "{vista}"
+    );
+    let hoja = BASE64_STANDARD
+        .decode(doc["png"].as_str().unwrap())
+        .unwrap();
+    assert!(hoja.starts_with(b"\x89PNG"));
+    assert!(!root.join("skills").join("nota.md").exists());
+
+    enviar_texto(
+        &mut socket,
+        r#"{"conocimiento":"ver","clase":"skill","nombre":"nota","referencia":"../fuera.png"}"#,
+    )
+    .await;
+    let error = leer_tipo(&mut socket, "error").await;
+    assert!(error.contains(".."), "{error}");
+
+    enviar_texto(&mut socket, r#"{"conocimiento":"listar"}"#).await;
+    let lista = leer_tipo(&mut socket, "conocimiento").await;
+    assert!(lista.contains("\"accion\":\"lista\""), "{lista}");
+
+    drop(socket);
+    let _ = client.cancel().await;
+    server_task.abort();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn png_solido() -> Vec<u8> {
+    let mut bytes = Vec::new();
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([0, 180, 40, 255]))
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+    bytes
 }
 
 fn sprite_plano(color: [u8; 4]) -> Vec<u8> {
