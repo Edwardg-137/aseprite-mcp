@@ -4,8 +4,10 @@
 use std::net::Ipv4Addr;
 use std::time::Duration;
 
-use aseprite_format::{ColorMode, SpriteBuilder};
+use aseprite_format::{ColorMode, LayerSpec, SpriteBuilder, TagDirection};
 use aseprite_mcp::AsepriteMcpServer;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use rmcp::{
     ClientHandler, ServiceExt,
     model::{CallToolRequestParams, ClientCapabilities, ClientConfig, Implementation},
@@ -133,6 +135,9 @@ async fn el_estudio_cede_el_puerto_ocupado_y_el_websocket_recibe_la_mutacion() {
     );
     assert!(pagina.contains("Live Studio"));
     assert!(pagina.contains("/ws"));
+    assert!(pagina.contains("Cuadrícula"));
+    assert!(pagina.contains("max=\"32\""));
+    assert!(pagina.contains("Piel de cebolla"));
 
     let mut socket = conectar_eventos(port).await;
 
@@ -206,6 +211,128 @@ async fn el_estudio_cede_el_puerto_ocupado_y_el_websocket_recibe_la_mutacion() {
     drop(socket);
     let _ = client.cancel().await;
     server_task.abort();
+}
+
+#[tokio::test]
+async fn abrir_por_el_websocket_compone_el_lienzo_y_una_ruta_mala_no_cierra_la_sesion() {
+    let port = puerto_libre().await;
+    let (server_io, client_io) = tokio::io::duplex(64 * 1024);
+    let server = AsepriteMcpServer::with_studio_port(port);
+    let server_task = tokio::spawn(async move {
+        let running = server.serve(server_io).await.expect("servidor");
+        let _ = running.waiting().await;
+    });
+    let client = TestMcpClient.serve(client_io).await.expect("cliente");
+    let opened = client
+        .call_tool(
+            CallToolRequestParams::new("studio_control")
+                .with_arguments(json!({ "action": "open" }).as_object().cloned().unwrap()),
+        )
+        .await
+        .expect("abrir estudio");
+    assert_ne!(opened.is_error, Some(true), "{}", text_of(&opened));
+    let body: Value = serde_json::from_str(&text_of(&opened)).unwrap();
+    let studio_port = body["puerto"].as_u64().unwrap() as u16;
+
+    let dir = std::env::temp_dir().join(format!(
+        "aseprite-mcp-lienzo-ws-{}-{studio_port}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let sprite = dir.join("hero.aseprite");
+    std::fs::write(&sprite, sprite_de_dos_capas()).unwrap();
+
+    let mut socket = conectar_eventos(studio_port).await;
+    enviar_texto(
+        &mut socket,
+        &json!({ "abrir": sprite.to_string_lossy() }).to_string(),
+    )
+    .await;
+    let lienzo = leer_tipo(&mut socket, "lienzo").await;
+    let doc: Value = serde_json::from_str(&lienzo).unwrap();
+    assert_eq!(doc["ancho"], 2);
+    assert_eq!(doc["etiquetas"][0]["direccion"], "pingpong");
+    assert_eq!(primer_pixel(&doc), [0, 0, 255, 255]);
+
+    enviar_texto(&mut socket, &json!({ "capa": "Fondo" }).to_string()).await;
+    let aislado = leer_tipo(&mut socket, "lienzo").await;
+    let doc: Value = serde_json::from_str(&aislado).unwrap();
+    assert_eq!(doc["capa"], "Fondo");
+    assert_eq!(primer_pixel(&doc), [255, 0, 0, 255]);
+
+    enviar_texto(&mut socket, r#"{"abrir":"../secreto.aseprite"}"#).await;
+    let error = leer_tipo(&mut socket, "error").await;
+    assert!(error.contains(".."), "{error}");
+
+    enviar_texto(
+        &mut socket,
+        &json!({ "abrir": sprite.to_string_lossy() }).to_string(),
+    )
+    .await;
+    let otra = leer_tipo(&mut socket, "lienzo").await;
+    assert!(otra.contains("\"ancho\":2"), "{otra}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+    drop(socket);
+    let _ = client.cancel().await;
+    server_task.abort();
+}
+
+fn sprite_de_dos_capas() -> Vec<u8> {
+    let mut builder = SpriteBuilder::new(2, 2, ColorMode::Rgba);
+    let fondo = builder.add_layer(LayerSpec::image("Fondo"));
+    let tinta = builder.add_layer(LayerSpec::image("Tinta"));
+    let primero = builder.add_frame(100);
+    let segundo = builder.add_frame(50);
+    let rojo = [255u8, 0, 0, 255].repeat(4);
+    let verde = [0u8, 255, 0, 255].repeat(4);
+    builder.add_compressed_cel(primero, fondo, 0, 0, 2, 2, 255, 0, &rojo);
+    builder.add_compressed_cel(primero, tinta, 0, 0, 1, 1, 255, 0, &[0, 0, 255, 255]);
+    builder.add_compressed_cel(segundo, fondo, 0, 0, 2, 2, 255, 0, &verde);
+    builder.add_tag("idle", 1, 2, TagDirection::PingPong);
+    builder.build()
+}
+
+fn primer_pixel(doc: &Value) -> [u8; 4] {
+    let rgba = doc["frames"][0]["rgba"].as_str().unwrap();
+    let bytes = BASE64_STANDARD.decode(rgba).unwrap();
+    bytes[0..4].try_into().unwrap()
+}
+
+async fn enviar_texto(stream: &mut TcpStream, text: &str) {
+    let payload = text.as_bytes();
+    let mut frame = vec![0x81];
+    if payload.len() < 126 {
+        frame.push(0x80 | payload.len() as u8);
+    } else {
+        frame.push(0x80 | 126);
+        frame.extend_from_slice(&(payload.len() as u16).to_be_bytes());
+    }
+    let mask = [1u8, 2, 3, 4];
+    frame.extend_from_slice(&mask);
+    frame.extend(
+        payload
+            .iter()
+            .enumerate()
+            .map(|(index, byte)| byte ^ mask[index % 4]),
+    );
+    stream.write_all(&frame).await.expect("enviar");
+    stream.flush().await.expect("vaciar");
+}
+
+async fn leer_tipo(stream: &mut TcpStream, tipo: &str) -> String {
+    let marca = format!("\"tipo\":\"{tipo}\"");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let text = leer_texto(stream).await;
+            if text.contains(&marca) {
+                return text;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no llegó un mensaje {tipo}"))
 }
 
 async fn leer_pagina(port: u16) -> String {

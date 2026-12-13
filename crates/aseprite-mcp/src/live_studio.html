@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Live Studio</title>
+<style>
+body { font: 14px/1.45 sans-serif; margin: 1rem 1.5rem; color: #1c1c1c; }
+h1 { font-size: 1.25rem; margin: 0 0 0.25rem; }
+h2 { font-size: 0.95rem; margin: 0.8rem 0 0.3rem; }
+#estudio { display: flex; gap: 1.25rem; align-items: flex-start; margin-top: 0.8rem; }
+aside { min-width: 11rem; }
+#capas { display: flex; flex-direction: column; align-items: stretch; gap: 0.15rem; }
+#capas button { text-align: left; }
+#capas button.oculta { opacity: 0.55; }
+#capas button[aria-pressed="true"] { font-weight: 700; }
+#controles { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: center; margin-bottom: 0.6rem; }
+#mesa { display: grid; grid-template-columns: 32px max-content; grid-template-rows: 18px max-content; width: max-content; }
+#mesa.sin-reglas { grid-template-columns: max-content; grid-template-rows: max-content; }
+#mesa.sin-reglas #esquina, #mesa.sin-reglas #regla-x, #mesa.sin-reglas #regla-y { display: none; }
+canvas { display: block; image-rendering: pixelated; }
+#eventos { max-height: 7rem; overflow: auto; background: #f6f6f6; padding: 0.5rem; white-space: pre-wrap; word-break: break-word; }
+</style>
+</head>
+<body>
+<h1>Live Studio</h1>
+<p id="estado">Conectando con el bus de mutaciones…</p>
+<form id="abrir-forma">
+  <label>Archivo <input id="ruta" type="text" spellcheck="false" autocomplete="off"></label>
+  <button type="submit">Abrir</button>
+</form>
+<div id="estudio">
+  <aside>
+    <h2>Capas</h2>
+    <div id="capas" role="group" aria-label="Capas"></div>
+    <h2>Etiqueta</h2>
+    <select id="etiqueta" aria-label="Etiqueta"></select>
+    <button type="button" id="reproducir">Reproducir</button>
+    <p id="frame">Frame —</p>
+  </aside>
+  <div>
+    <div id="controles">
+      <label>Zoom <input id="zoom" type="number" min="1" max="32" step="1" value="8"></label>
+      <button type="button" id="zoom-menos">−</button>
+      <button type="button" id="zoom-mas">+</button>
+      <label><input id="cuadricula" type="checkbox" checked> Cuadrícula</label>
+      <label><input id="reglas" type="checkbox" checked> Reglas</label>
+      <label>Fondo
+        <select id="fondo">
+          <option value="claro">Claro</option>
+          <option value="oscuro">Oscuro</option>
+          <option value="solido">Color sólido</option>
+        </select>
+      </label>
+      <label>Sólido <input id="solido" type="color" value="#808080"></label>
+      <label><input id="cebolla" type="checkbox"> Piel de cebolla</label>
+      <label>Antes <input id="antes" type="number" min="0" max="32" step="1" value="1"></label>
+      <label>Después <input id="despues" type="number" min="0" max="32" step="1" value="1"></label>
+      <label>Opacidad <input id="opacidad" type="number" min="0" max="255" step="1" value="100"></label>
+    </div>
+    <div id="mesa">
+      <div id="esquina"></div>
+      <canvas id="regla-x" aria-hidden="true"></canvas>
+      <canvas id="regla-y" aria-hidden="true"></canvas>
+      <canvas id="lienzo" aria-label="Lienzo"></canvas>
+    </div>
+  </div>
+</div>
+<h2>Mutaciones</h2>
+<pre id="eventos" aria-live="polite"></pre>
+<script>
+const estado = document.getElementById("estado");
+const eventos = document.getElementById("eventos");
+const rutaInput = document.getElementById("ruta");
+const zoomInput = document.getElementById("zoom");
+const capasBox = document.getElementById("capas");
+const etiquetaSel = document.getElementById("etiqueta");
+const reproducirBtn = document.getElementById("reproducir");
+const frameInfo = document.getElementById("frame");
+const mesa = document.getElementById("mesa");
+const lienzo = document.getElementById("lienzo");
+const ctx = lienzo.getContext("2d");
+
+let ancho = 0;
+let alto = 0;
+let frames = [];
+let etiquetas = [];
+let actual = 1;
+let capaActiva = "";
+let rutaActual = "";
+let zoomTocado = false;
+let reproduciendo = false;
+let reloj = 0;
+let indice = 0;
+
+const socket = new WebSocket("ws://" + location.host + "/ws");
+socket.onopen = () => { estado.textContent = "Escuchando mutaciones."; };
+socket.onerror = () => { estado.textContent = "No se pudo conectar con el bus."; };
+socket.onclose = () => { estado.textContent = "Conexión cerrada."; parar(); };
+socket.onmessage = (message) => {
+  let data;
+  try { data = JSON.parse(message.data); }
+  catch { eventos.textContent += message.data + "\n"; return; }
+  if (data.tipo === "lienzo") {
+    try { aplicarLienzo(data); }
+    catch { estado.textContent = "No se pudo dibujar el lienzo."; }
+    return;
+  }
+  if (data.tipo === "error") { estado.textContent = data.mensaje || "Error"; return; }
+  if (data.tool) {
+    eventos.textContent += message.data + "\n";
+    estado.textContent = "Mutación: " + data.tool;
+  }
+};
+
+document.getElementById("abrir-forma").addEventListener("submit", (event) => {
+  event.preventDefault();
+  enviar({ abrir: rutaInput.value.trim() });
+});
+zoomInput.addEventListener("change", () => { zoomTocado = true; redibujar(); });
+document.getElementById("zoom-menos").addEventListener("click", () => cambiarZoom(-1));
+document.getElementById("zoom-mas").addEventListener("click", () => cambiarZoom(1));
+for (const id of ["cuadricula", "reglas", "fondo", "solido", "cebolla", "antes", "despues", "opacidad"]) {
+  document.getElementById(id).addEventListener("input", redibujar);
+}
+etiquetaSel.addEventListener("change", () => {
+  const seq = secuencia();
+  actual = seq[0] || 1;
+  indice = 0;
+  if (reproduciendo) { parar(); reproducir(); }
+  else redibujar();
+});
+reproducirBtn.addEventListener("click", () => { if (reproduciendo) parar(); else reproducir(); });
+
+function enviar(orden) {
+  if (socket.readyState !== WebSocket.OPEN) {
+    estado.textContent = "El estudio todavía no está conectado.";
+    return;
+  }
+  socket.send(JSON.stringify(orden));
+}
+
+function cambiarZoom(delta) {
+  zoomTocado = true;
+  zoomInput.value = String(limitarZoom(leerZoom() + delta));
+  redibujar();
+}
+
+function leerZoom() {
+  return limitarZoom(Number(zoomInput.value));
+}
+
+function limitarZoom(valor) {
+  if (!Number.isFinite(valor)) return 1;
+  return Math.min(32, Math.max(1, Math.round(valor)));
+}
+
+function aplicarLienzo(data) {
+  const rutaNueva = data.ruta !== rutaActual;
+  ancho = data.ancho;
+  alto = data.alto;
+  frames = (data.frames || []).map((frame) => ({
+    numero: frame.numero,
+    ms: frame.ms,
+    lienzo: rgbaALienzo(frame.rgba, data.ancho, data.alto)
+  }));
+  etiquetas = data.etiquetas || [];
+  capaActiva = data.capa || "";
+  rutaActual = data.ruta || "";
+  rutaInput.value = rutaActual;
+  if (rutaNueva && !zoomTocado) {
+    const cabe = Math.floor(128 / Math.max(ancho, alto, 1));
+    zoomInput.value = String(limitarZoom(cabe));
+  }
+  if (actual < 1 || actual > frames.length) actual = 1;
+  pintarCapas(data.capas || []);
+  pintarEtiquetas();
+  const seq = secuencia();
+  indice = Math.max(0, seq.indexOf(actual));
+  estado.textContent = rutaActual;
+  redibujar();
+}
+
+function rgbaALienzo(b64, w, h) {
+  const bin = atob(b64);
+  const raw = new Uint8ClampedArray(bin.length);
+  for (let i = 0; i < bin.length; i++) raw[i] = bin.charCodeAt(i);
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  c.getContext("2d").putImageData(new ImageData(raw, w, h), 0, 0);
+  return c;
+}
+
+function pintarCapas(capas) {
+  capasBox.replaceChildren();
+  capasBox.append(botonCapa("Todas", "", capaActiva === ""));
+  for (const capa of capas) {
+    const boton = botonCapa(capa.nombre, capa.ruta, capa.ruta === capaActiva);
+    boton.style.paddingLeft = (8 + (capa.nivel || 0) * 12) + "px";
+    if (!capa.visible) boton.classList.add("oculta");
+    capasBox.append(boton);
+  }
+}
+
+function botonCapa(nombre, ruta, activo) {
+  const boton = document.createElement("button");
+  boton.type = "button";
+  boton.textContent = nombre;
+  boton.setAttribute("aria-pressed", activo ? "true" : "false");
+  boton.addEventListener("click", () => enviar({ capa: ruta }));
+  return boton;
+}
+
+function pintarEtiquetas() {
+  const previa = etiquetaSel.value;
+  etiquetaSel.replaceChildren();
+  const todos = document.createElement("option");
+  todos.value = "";
+  todos.textContent = "Todos los frames";
+  etiquetaSel.append(todos);
+  for (const etiqueta of etiquetas) {
+    const opcion = document.createElement("option");
+    opcion.value = etiqueta.nombre;
+    opcion.textContent = etiqueta.nombre + " · " + etiqueta.direccion;
+    etiquetaSel.append(opcion);
+  }
+  if ([...etiquetaSel.options].some((opcion) => opcion.value === previa)) etiquetaSel.value = previa;
+}
+
+function etiquetaElegida() {
+  return etiquetas.find((etiqueta) => etiqueta.nombre === etiquetaSel.value) || null;
+}
+
+function secuencia() {
+  const etiqueta = etiquetaElegida();
+  const desde = etiqueta ? etiqueta.desde : 1;
+  const hasta = etiqueta ? etiqueta.hasta : frames.length;
+  const direccion = etiqueta ? etiqueta.direccion : "forward";
+  const ida = [];
+  for (let n = desde; n <= hasta; n++) ida.push(n);
+  if (ida.length === 0) return frames.length ? [1] : [];
+  if (direccion === "reverse") return ida.slice().reverse();
+  if (direccion === "pingpong" || direccion === "pingpong_reverse") {
+    const base = direccion === "pingpong_reverse" ? ida.slice().reverse() : ida.slice();
+    if (base.length < 2) return base;
+    return base.concat(base.slice(1, -1).reverse());
+  }
+  return ida;
+}
+
+function colorFondo(x, y) {
+  const modo = document.getElementById("fondo").value;
+  if (modo === "solido") return hexARgb(document.getElementById("solido").value);
+  const claro = ((x + y) & 1) === 0;
+  if (modo === "oscuro") return claro ? [43, 43, 43] : [60, 60, 60];
+  return claro ? [236, 236, 236] : [250, 250, 250];
+}
+
+function hexARgb(hex) {
+  const limpio = hex.replace("#", "");
+  return [
+    parseInt(limpio.slice(0, 2), 16),
+    parseInt(limpio.slice(2, 4), 16),
+    parseInt(limpio.slice(4, 6), 16)
+  ];
+}
+
+function enteros(id, minimo) {
+  const valor = Number(document.getElementById(id).value);
+  if (!Number.isFinite(valor)) return minimo;
+  return Math.max(minimo, Math.round(valor));
+}
+
+function componer() {
+  const off = document.createElement("canvas");
+  off.width = ancho;
+  off.height = alto;
+  const o = off.getContext("2d");
+  const fondo = o.createImageData(ancho, alto);
+  for (let y = 0; y < alto; y++) {
+    for (let x = 0; x < ancho; x++) {
+      const i = (y * ancho + x) * 4;
+      const rgb = colorFondo(x, y);
+      fondo.data[i] = rgb[0];
+      fondo.data[i + 1] = rgb[1];
+      fondo.data[i + 2] = rgb[2];
+      fondo.data[i + 3] = 255;
+    }
+  }
+  o.putImageData(fondo, 0, 0);
+  if (document.getElementById("cebolla").checked) {
+    const antes = enteros("antes", 0);
+    const despues = enteros("despues", 0);
+    const alfa = enteros("opacidad", 0) / 255;
+    for (let offset = antes; offset >= 1; offset--) pintarFrame(o, actual - offset, alfa);
+    for (let offset = despues; offset >= 1; offset--) pintarFrame(o, actual + offset, alfa);
+  }
+  pintarFrame(o, actual, 1);
+  return off;
+}
+
+function pintarFrame(o, numero, alfa) {
+  const frame = frames[numero - 1];
+  if (!frame || alfa <= 0) return;
+  o.globalAlpha = alfa;
+  o.drawImage(frame.lienzo, 0, 0);
+  o.globalAlpha = 1;
+}
+
+function redibujar() {
+  const frame = frames[actual - 1];
+  frameInfo.textContent = frame ? "Frame " + actual + " · " + frame.ms + " ms" : "Frame —";
+  const zoom = leerZoom();
+  const reglas = document.getElementById("reglas").checked;
+  mesa.classList.toggle("sin-reglas", !reglas);
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(1, ancho * zoom);
+  const h = Math.max(1, alto * zoom);
+  lienzo.width = w * dpr;
+  lienzo.height = h * dpr;
+  lienzo.style.width = w + "px";
+  lienzo.style.height = h + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, w, h);
+  if (ancho > 0 && alto > 0 && frame) {
+    ctx.drawImage(componer(), 0, 0, w, h);
+    if (document.getElementById("cuadricula").checked) dibujarCuadricula(zoom);
+  }
+  if (reglas) { dibujarReglaX(zoom); dibujarReglaY(zoom); }
+}
+
+function dibujarCuadricula(zoom) {
+  ctx.lineWidth = 1;
+  for (let x = 1; x < ancho; x++) {
+    ctx.strokeStyle = x % 8 === 0 ? "rgba(0,0,0,0.43)" : "rgba(0,0,0,0.15)";
+    const px = x * zoom + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(px, 0);
+    ctx.lineTo(px, alto * zoom);
+    ctx.stroke();
+  }
+  for (let y = 1; y < alto; y++) {
+    ctx.strokeStyle = y % 8 === 0 ? "rgba(0,0,0,0.43)" : "rgba(0,0,0,0.15)";
+    const py = y * zoom + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(0, py);
+    ctx.lineTo(ancho * zoom, py);
+    ctx.stroke();
+  }
+}
+
+function prepararRegla(canvas, w, h) {
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.max(1, Math.floor(w * dpr));
+  canvas.height = Math.max(1, Math.floor(h * dpr));
+  canvas.style.width = w + "px";
+  canvas.style.height = h + "px";
+  const c = canvas.getContext("2d");
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, w, h);
+  c.fillStyle = "#5a5a5a";
+  c.font = "10px sans-serif";
+  return c;
+}
+
+function dibujarReglaX(zoom) {
+  const c = prepararRegla(document.getElementById("regla-x"), Math.max(1, ancho * zoom), 18);
+  const paso = zoom >= 4 ? 8 : 16;
+  for (let x = 0; x < ancho; x += paso) c.fillText(String(x), x * zoom + 1, 12);
+}
+
+function dibujarReglaY(zoom) {
+  const c = prepararRegla(document.getElementById("regla-y"), 32, Math.max(1, alto * zoom));
+  const paso = zoom >= 4 ? 8 : 16;
+  for (let y = 0; y < alto; y += paso) c.fillText(String(y), 1, y * zoom + 10);
+}
+
+function parar() {
+  clearTimeout(reloj);
+  reloj = 0;
+  reproduciendo = false;
+  reproducirBtn.textContent = "Reproducir";
+}
+
+function reproducir() {
+  if (!frames.length) return;
+  reproduciendo = true;
+  reproducirBtn.textContent = "Pausa";
+  const frame = frames[actual - 1];
+  reloj = setTimeout(paso, espera(frame));
+}
+
+function paso() {
+  const seq = secuencia();
+  if (!seq.length) { parar(); return; }
+  indice = (indice + 1) % seq.length;
+  actual = seq[indice];
+  redibujar();
+  reloj = setTimeout(paso, espera(frames[actual - 1]));
+}
+
+// Una duración de 0 ms reentraría en el mismo turno y congelaría la página.
+function espera(frame) {
+  return Math.max(1, frame ? frame.ms : 1);
+}
+</script>
+</body>
+</html>
