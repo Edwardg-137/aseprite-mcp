@@ -172,6 +172,49 @@ fn el_grafo_une_la_skill_con_la_guia_y_marca_el_enlace_roto() {
 }
 
 #[test]
+fn un_wiki_de_skill_alcanza_la_guia_por_su_ruta_y_no_sale_del_proyecto() {
+    let scratch = Scratch::new("wiki-guia");
+    scratch
+        .store
+        .save_project_guide(SaveGuide {
+            project: "demo",
+            target: "notas",
+            content: "Apunte.",
+            title: "Notas",
+            tags: "",
+            linked_skills: "",
+            attach_references: "",
+            copy_references: false,
+            overwrite: true,
+            is_entity_folder: false,
+        })
+        .unwrap();
+    scratch
+        .store
+        .save_skill(save_skill(
+            "nota",
+            "Ver [[demo/project]], [[demo/notas]], [[idle]] y [[demo/../idle]].",
+            "Nota",
+            "",
+            "",
+            "",
+            true,
+        ))
+        .unwrap();
+    let graph = scratch.store.knowledge_graph().unwrap();
+    let une = |from: &str, to: &str| {
+        graph
+            .edges
+            .iter()
+            .any(|edge| edge.from == from && edge.to == to)
+    };
+    assert!(une("skill:nota", "proyecto:demo/project"));
+    assert!(une("skill:nota", "proyecto:demo/notas"));
+    assert!(une("skill:nota", "skill:idle"));
+    assert!(une("skill:nota", "roto:demo/../idle"));
+}
+
+#[test]
 fn soltar_bytes_escribe_refs_junto_al_md_y_no_pisa() {
     let scratch = Scratch::new("soltar");
     let relativa = scratch

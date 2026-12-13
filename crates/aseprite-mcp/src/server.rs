@@ -55,7 +55,7 @@ Exportación:
 
 Knowledge:
 - Los documentos viven en ASEPRITE_KNOWLEDGE_DIR o, si no está, en `.aseprite-mcp/knowledge` del repositorio git del directorio actual, y si ese no existe en ~/.aseprite-mcp/knowledge: skills/<nombre>.md y projects/<proyecto>/project.md, con briefs, guías y refs/ opcional.
-- `list_knowledge` enumera skills y proyectos. `get_knowledge` lee una skill y sus [[wiki-links]], o el contexto de un proyecto si pasas project. No combina las dos lecturas en la misma llamada.
+- `list_knowledge` enumera skills y proyectos. `get_knowledge` lee una skill y sus [[wiki-links]], o el contexto de un proyecto si pasas project. No combina las dos lecturas en la misma llamada. Un wiki-link `[[proyecto/ruta]]` apunta a una guía bajo projects/, por ejemplo `[[demo/project]]`. El nombre pelado sigue buscando primero la skill.
 - `save_skill` y `save_project_guide` escriben Markdown editable. `animation_workflow_guide` devuelve la skill de partida: character, idle, environment, general, o un slug propio.
 - `view_reference` inspecciona un .aseprite, un .png, un .gif o un vídeo y devuelve la hoja de contacto junto con el tamaño, los frames, las duraciones, las etiquetas, las capas, los colores y los límites. El vídeo usa ffmpeg del sistema (`FFMPEG_PATH` o el PATH); si no está, falla solo esa llamada.
 - La primera lectura crea esas cuatro skills, en español, si faltan. Una edición a mano no se vuelve a pisar. El watcher de la carpeta queda listo para el estudio; esta sesión headless no lo arranca.

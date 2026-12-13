@@ -924,7 +924,27 @@ function nuevoDocumento(clase) {
   document.getElementById("k-nombre").focus();
 }
 
-// shortcut: solo slugs de skills, ampliar a guías si el autocompletado se queda corto.
+function destinosWiki() {
+  const destinos = [];
+  const vistos = new Set();
+  const agregar = (slug) => {
+    const limpio = (slug || "").trim();
+    const clave = limpio.toLowerCase();
+    if (!limpio || vistos.has(clave)) return;
+    vistos.add(clave);
+    destinos.push(limpio);
+  };
+  for (const skill of (catalogo && catalogo.skills) || []) agregar(skill.slug);
+  for (const proyecto of (catalogo && catalogo.proyectos) || []) {
+    if (proyecto.titulo != null) agregar(proyecto.nombre + "/project");
+    for (const guia of proyecto.guias || []) {
+      if (guia.slug) agregar(proyecto.nombre + "/" + guia.slug);
+    }
+  }
+  return destinos;
+}
+
+// shortcut: ocho sugerencias y primero las skills, subir el tope si una guía queda fuera.
 function sugerir() {
   const area = document.getElementById("cuerpo");
   const caja = document.getElementById("sugerencias");
@@ -933,8 +953,7 @@ function sugerir() {
   const match = hasta.match(/\[\[([^\]\n]*)$/);
   if (!match) return;
   const prefijo = match[1].toLowerCase();
-  const slugs = ((catalogo && catalogo.skills) || [])
-    .map((skill) => skill.slug)
+  const slugs = destinosWiki()
     .filter((slug) => slug.toLowerCase().includes(prefijo))
     .slice(0, 8);
   for (const slug of slugs) {

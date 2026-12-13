@@ -829,6 +829,15 @@ impl KnowledgeStore {
             });
             return Ok(Some(parse_file(&matches[0], root, &self.root, false)?));
         }
+        // La skill gana. Solo si no hubo archivo, `proyecto/ruta` apunta a projects/<ruta>.md.
+        if let Some(direct) = direct_markdown(&self.projects_dir(), &norm) {
+            return Ok(Some(parse_file(
+                &direct,
+                &self.projects_dir(),
+                &self.root,
+                false,
+            )?));
+        }
         Ok(None)
     }
 
