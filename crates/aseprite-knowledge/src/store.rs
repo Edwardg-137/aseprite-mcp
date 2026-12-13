@@ -1,14 +1,15 @@
 //! Carpeta de knowledge: skills, proyectos, grafo de enlaces y guardado.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 use crate::defaults::{default_skills, join_lines};
 use crate::error::{KnowledgeError, Result, io_error};
 use crate::markdown::{format_markdown, is_media_file, parse_file, slug_of};
 use crate::model::{
-    DocRole, GuideLink, KnowledgeDoc, KnowledgeReading, ListedProject, LoadedDoc, ProjectOverview,
-    SaveGuide, SaveSkill, SavedDoc, WorkflowGuide,
+    DocRole, GraphEdge, GraphKind, GraphNode, GuideLink, KnowledgeDoc, KnowledgeGraph,
+    KnowledgeReading, ListedProject, LoadedDoc, ProjectOverview, SaveGuide, SaveSkill, SavedDoc,
+    WorkflowGuide,
 };
 use crate::path::{
     append_md, clean_md_name, contains_parent_segment, dedupe, forward_relative, is_inside,
@@ -28,6 +29,13 @@ struct ProjectRecord {
     guides: Vec<KnowledgeDoc>,
     media: Vec<String>,
     project: Option<KnowledgeDoc>,
+}
+
+struct GraphBuild<'a> {
+    by_path: &'a HashMap<String, String>,
+    nodes: &'a mut Vec<GraphNode>,
+    edges: &'a mut Vec<GraphEdge>,
+    seen: &'a mut HashSet<String>,
 }
 
 struct NetworkHit {
@@ -169,6 +177,129 @@ impl KnowledgeStore {
             });
         }
         Ok(listed)
+    }
+
+    /// Skills, guías y los enlaces de `skills:` y `[[wiki-links]]`.
+    ///
+    /// Un destino sin archivo queda como nodo `roto`. Desde una skill se busca
+    /// solo en `skills/`. Desde una guía se busca primero en su proyecto.
+    pub fn knowledge_graph(&self) -> Result<KnowledgeGraph> {
+        let skills = self.list_skills()?;
+        let records = self.project_records("")?;
+        let mut nodes = Vec::new();
+        let mut by_path = HashMap::new();
+        for doc in &skills {
+            let id = format!("skill:{}", doc.slug);
+            by_path.insert(path_key(&doc.path), id.clone());
+            nodes.push(GraphNode {
+                id,
+                kind: GraphKind::Skill,
+                title: doc.title.clone(),
+                name: doc.slug.clone(),
+                target: String::new(),
+            });
+        }
+        for record in &records {
+            let mut docs = Vec::new();
+            if let Some(project) = &record.project {
+                docs.push(project);
+            }
+            docs.extend(record.guides.iter());
+            for doc in docs {
+                let id = format!("proyecto:{}/{}", record.name, doc.slug);
+                by_path.insert(path_key(&doc.path), id.clone());
+                let target = if doc.slug.eq_ignore_ascii_case("project") {
+                    String::new()
+                } else {
+                    doc.slug.clone()
+                };
+                nodes.push(GraphNode {
+                    id,
+                    kind: GraphKind::Proyecto,
+                    title: doc.title.clone(),
+                    name: record.name.clone(),
+                    target,
+                });
+            }
+        }
+        let mut edges = Vec::new();
+        let mut seen = HashSet::new();
+        for doc in &skills {
+            let Some(from) = by_path.get(&path_key(&doc.path)).cloned() else {
+                continue;
+            };
+            self.link_doc(
+                doc,
+                &[],
+                &from,
+                GraphBuild {
+                    by_path: &by_path,
+                    nodes: &mut nodes,
+                    edges: &mut edges,
+                    seen: &mut seen,
+                },
+            )?;
+        }
+        for record in &records {
+            let extra = [self.projects_dir().join(&record.name)];
+            let mut docs = Vec::new();
+            if let Some(project) = &record.project {
+                docs.push(project);
+            }
+            docs.extend(record.guides.iter());
+            for doc in docs {
+                let Some(from) = by_path.get(&path_key(&doc.path)).cloned() else {
+                    continue;
+                };
+                self.link_doc(
+                    doc,
+                    &extra,
+                    &from,
+                    GraphBuild {
+                        by_path: &by_path,
+                        nodes: &mut nodes,
+                        edges: &mut edges,
+                        seen: &mut seen,
+                    },
+                )?;
+            }
+        }
+        Ok(KnowledgeGraph { nodes, edges })
+    }
+
+    fn link_doc(
+        &self,
+        doc: &KnowledgeDoc,
+        extra: &[PathBuf],
+        from: &str,
+        build: GraphBuild<'_>,
+    ) -> Result<()> {
+        for name in &doc.linked_skills {
+            let resolved = match self.find_skill(name, extra)? {
+                Some(found) => build.by_path.get(&path_key(&found.path)).cloned(),
+                None => None,
+            };
+            // shortcut: un archivo resuelto fuera de skills/ y projects/ se marca roto, indexarlo si aparece otra raíz.
+            let toward = resolved.unwrap_or_else(|| format!("roto:{}", normalize_skill_ref(name)));
+            if toward.starts_with("roto:") && !build.nodes.iter().any(|node| node.id == toward) {
+                let title = toward.trim_start_matches("roto:").to_string();
+                build.nodes.push(GraphNode {
+                    id: toward.clone(),
+                    kind: GraphKind::Roto,
+                    title,
+                    name: String::new(),
+                    target: String::new(),
+                });
+            }
+            let key = format!("{from}\n{toward}");
+            if from != toward && build.seen.insert(key) {
+                build.edges.push(GraphEdge {
+                    from: from.to_string(),
+                    to: toward,
+                });
+            }
+        }
+        Ok(())
     }
 
     /// Lee una skill y, si `include_linked`, el grafo hasta `max_depth` (0..=5).

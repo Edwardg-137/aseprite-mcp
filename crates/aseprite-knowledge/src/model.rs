@@ -122,6 +122,61 @@ pub struct KnowledgeReading {
     pub folder_media: Vec<PathBuf>,
 }
 
+/// Clase de un nodo en el grafo de la carpeta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GraphKind {
+    /// Skill de `skills/`.
+    Skill,
+    /// `project.md` o una guía.
+    Proyecto,
+    /// Enlace cuyo archivo no existe.
+    Roto,
+}
+
+impl GraphKind {
+    /// Valor de la clave `clase`.
+    pub fn clave(self) -> &'static str {
+        match self {
+            Self::Skill => "skill",
+            Self::Proyecto => "proyecto",
+            Self::Roto => "roto",
+        }
+    }
+}
+
+/// Documento o enlace roto del grafo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GraphNode {
+    /// `skill:<slug>`, `proyecto:<nombre>/<slug>` o `roto:<slug>`.
+    pub id: String,
+    /// Skill, guía o enlace sin archivo.
+    pub kind: GraphKind,
+    /// Título visible.
+    pub title: String,
+    /// Nombre de la skill o del proyecto. Vacío si el nodo está roto.
+    pub name: String,
+    /// Guía dentro del proyecto. Vacío en una skill, en `project.md` y en un roto.
+    pub target: String,
+}
+
+/// Arista de `skills:` o de un `[[wiki-link]]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GraphEdge {
+    /// Id del documento que declara el enlace.
+    pub from: String,
+    /// Id del destino, o de un nodo roto.
+    pub to: String,
+}
+
+/// Skills, guías y enlaces rotos de toda la carpeta.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnowledgeGraph {
+    /// Nodos, con las skills primero y los rotos al final.
+    pub nodes: Vec<GraphNode>,
+    /// Una arista por par, aunque el enlace se repita en el documento.
+    pub edges: Vec<GraphEdge>,
+}
+
 /// Proyecto tal como lo muestra el listado.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedProject {

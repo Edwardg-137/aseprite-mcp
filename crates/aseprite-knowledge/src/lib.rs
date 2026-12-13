@@ -21,8 +21,9 @@ mod watch;
 pub use error::{KnowledgeError, Result};
 pub use markdown::media_kind;
 pub use model::{
-    DocRole, GuideLink, KnowledgeDoc, KnowledgeReading, ListedProject, LoadedDoc, MediaKind,
-    ProjectOverview, SaveGuide, SaveSkill, SavedDoc, WorkflowGuide,
+    DocRole, GraphEdge, GraphKind, GraphNode, GuideLink, KnowledgeDoc, KnowledgeGraph,
+    KnowledgeReading, ListedProject, LoadedDoc, MediaKind, ProjectOverview, SaveGuide, SaveSkill,
+    SavedDoc, WorkflowGuide,
 };
 pub use path::resolve_root;
 pub use reference::{ReferenceBound, ReferenceLayer, ReferenceQuery, ReferenceTag, ReferenceView};

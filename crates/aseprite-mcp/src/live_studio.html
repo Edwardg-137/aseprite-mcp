@@ -29,6 +29,9 @@ nav { display: flex; gap: 0.4rem; margin: 0.6rem 0; }
 #guardar-forma { display: flex; flex-direction: column; gap: 0.35rem; flex: 1; max-width: 42rem; }
 #cuerpo { width: 100%; min-height: 16rem; font: 13px/1.45 ui-monospace, monospace; }
 #sugerencias { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+#grafo { display: block; width: 100%; height: 220px; margin-bottom: 0.6rem; background: #fff; border: 1px solid #ccc; }
+#grafo text { font: 12px sans-serif; fill: #1c1c1c; }
+#rotos { min-height: 1.2rem; color: #a32020; }
 </style>
 </head>
 <body>
@@ -90,6 +93,8 @@ nav { display: flex; gap: 0.4rem; margin: 0.6rem 0; }
 <div id="historial" aria-live="polite"></div>
 </div>
 <section id="panel-conocimiento" hidden>
+  <svg id="grafo" aria-label="Grafo de relaciones"></svg>
+  <p id="rotos"></p>
   <div id="conocimiento">
     <div id="catalogo" aria-label="Documentos"></div>
     <form id="guardar-forma">
@@ -141,6 +146,7 @@ let pasos = [];
 let comparacion = null;
 let modoComparacion = "despues";
 let catalogo = null;
+let grafo = null;
 
 const socket = new WebSocket("ws://" + location.host + "/ws");
 socket.onopen = () => { estado.textContent = "Escuchando mutaciones."; };
@@ -195,6 +201,7 @@ document.getElementById("tab-lienzo").addEventListener("click", () => mostrarPan
 document.getElementById("tab-conocimiento").addEventListener("click", () => {
   mostrarPanel("conocimiento");
   if (!catalogo) enviar({ conocimiento: "listar" });
+  if (!grafo) enviar({ conocimiento: "grafo" });
 });
 document.getElementById("k-clase").addEventListener("change", mostrarDestino);
 document.getElementById("guardar-forma").addEventListener("submit", (event) => {
@@ -629,6 +636,74 @@ function dibujarComparacion() {
   comparacionCtx.drawImage(frame, 0, 0, w, h);
 }
 
+const SVG = "http://www.w3.org/2000/svg";
+
+// shortcut: círculo fijo, cambiar la disposición si las etiquetas se pisan con más de una docena de nodos.
+function pintarGrafo() {
+  const svg = document.getElementById("grafo");
+  const aviso = document.getElementById("rotos");
+  svg.replaceChildren();
+  aviso.textContent = "";
+  const nodos = (grafo && grafo.nodos) || [];
+  const reales = nodos.filter((nodo) => nodo.clase !== "roto");
+  const rotos = nodos.filter((nodo) => nodo.clase === "roto");
+  const w = svg.clientWidth || 640;
+  const h = 220;
+  svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+  const cx = w / 2;
+  const cy = (h - 28) / 2;
+  const radio = Math.max(48, Math.min(cx, cy) - 72);
+  const pos = new Map();
+  reales.forEach((nodo, i) => {
+    const ang = reales.length < 2 ? -Math.PI / 2 : -Math.PI / 2 + (i * 2 * Math.PI) / reales.length;
+    pos.set(nodo.id, { x: cx + radio * Math.cos(ang), y: cy + radio * Math.sin(ang) });
+  });
+  rotos.forEach((nodo, i) => {
+    pos.set(nodo.id, { x: 28 + (i % 8) * 78, y: h - 14 });
+  });
+  // shortcut: ida y vuelta comparten el mismo trazo, separarlas si hay que ver la dirección.
+  for (const arista of (grafo && grafo.aristas) || []) {
+    const a = pos.get(arista.desde);
+    const b = pos.get(arista.hacia);
+    if (!a || !b) continue;
+    const linea = document.createElementNS(SVG, "line");
+    linea.setAttribute("x1", a.x);
+    linea.setAttribute("y1", a.y);
+    linea.setAttribute("x2", b.x);
+    linea.setAttribute("y2", b.y);
+    linea.setAttribute("stroke", String(arista.hacia).startsWith("roto:") ? "#a32020" : "#6b6b6b");
+    svg.append(linea);
+  }
+  for (const nodo of nodos) {
+    const punto = pos.get(nodo.id);
+    if (!punto) continue;
+    const grupo = document.createElementNS(SVG, "g");
+    const circulo = document.createElementNS(SVG, "circle");
+    circulo.setAttribute("cx", punto.x);
+    circulo.setAttribute("cy", punto.y);
+    circulo.setAttribute("r", nodo.clase === "roto" ? "4" : "7");
+    circulo.setAttribute("fill", nodo.clase === "roto" ? "#a32020" : nodo.clase === "proyecto" ? "#2a6f4e" : "#1d4e89");
+    grupo.append(circulo);
+    const texto = document.createElementNS(SVG, "text");
+    texto.setAttribute("x", punto.x + 10);
+    texto.setAttribute("y", punto.y + 4);
+    const visible = nodo.titulo || nodo.nombre || nodo.id;
+    texto.textContent = visible.length > 22 ? visible.slice(0, 21) + "…" : visible;
+    grupo.append(texto);
+    if (nodo.clase !== "roto") {
+      grupo.style.cursor = "pointer";
+      grupo.addEventListener("click", () => enviar({
+        conocimiento: "leer",
+        clase: nodo.clase,
+        nombre: nodo.nombre,
+        destino: nodo.destino || ""
+      }));
+    }
+    svg.append(grupo);
+  }
+  if (rotos.length) aviso.textContent = "Enlaces rotos: " + rotos.map((nodo) => nodo.titulo || nodo.id).join(", ");
+}
+
 function mostrarPanel(nombre) {
   document.getElementById("panel-lienzo").hidden = nombre !== "lienzo";
   document.getElementById("panel-conocimiento").hidden = nombre !== "conocimiento";
@@ -660,10 +735,17 @@ function aplicarConocimiento(data) {
     estado.textContent = data.titulo || data.nombre || "Documento";
     return;
   }
+  if (data.accion === "grafo") {
+    grafo = data;
+    pintarGrafo();
+    return;
+  }
   if (data.accion === "guardado") {
     estado.textContent = data.mensaje || "Documento guardado";
     catalogo = null;
+    grafo = null;
     enviar({ conocimiento: "listar" });
+    enviar({ conocimiento: "grafo" });
   }
 }
 

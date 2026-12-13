@@ -112,6 +112,66 @@ fn inicializa_cuatro_skills_en_espanol_y_no_pisa_ediciones() {
 }
 
 #[test]
+fn el_grafo_une_la_skill_con_la_guia_y_marca_el_enlace_roto() {
+    let scratch = Scratch::new("grafo");
+    scratch
+        .store
+        .save_skill(save_skill(
+            "nota",
+            "Ver [[character]].\n\n```\n[[no_contar]]\n```\n",
+            "Nota",
+            "",
+            "idle",
+            "",
+            true,
+        ))
+        .unwrap();
+    scratch
+        .store
+        .save_project_guide(SaveGuide {
+            project: "demo",
+            target: "",
+            content: "Sigue [[idle]] y también [[no-existe]].",
+            title: "Demo",
+            tags: "",
+            linked_skills: "",
+            attach_references: "",
+            copy_references: false,
+            overwrite: true,
+            is_entity_folder: false,
+        })
+        .unwrap();
+
+    let graph = scratch.store.knowledge_graph().unwrap();
+    let une = |from: &str, to: &str| {
+        graph
+            .edges
+            .iter()
+            .any(|edge| edge.from == from && edge.to == to)
+    };
+    assert!(une("skill:character", "skill:idle"));
+    assert!(une("skill:nota", "skill:character"));
+    assert!(une("skill:nota", "skill:idle"));
+    assert!(une("proyecto:demo/project", "skill:idle"));
+    assert!(une("proyecto:demo/project", "roto:no-existe"));
+    assert!(!une("skill:nota", "roto:no_contar"));
+    let rotos = graph
+        .nodes
+        .iter()
+        .filter(|node| node.kind.clave() == "roto")
+        .count();
+    assert_eq!(rotos, 1);
+    let guia = graph
+        .nodes
+        .iter()
+        .find(|node| node.id == "proyecto:demo/project")
+        .unwrap();
+    assert_eq!(guia.kind.clave(), "proyecto");
+    assert_eq!(guia.name, "demo");
+    assert!(guia.target.is_empty());
+}
+
+#[test]
 fn la_red_resuelve_wikilinks_corta_ciclos_y_filtra() {
     let scratch = Scratch::new("red");
     scratch

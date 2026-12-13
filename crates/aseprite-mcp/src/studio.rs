@@ -300,6 +300,7 @@ async fn conocimiento(root: Option<&Path>, accion: &str, value: &Value) -> Strin
         match accion.as_str() {
             "listar" => listar_conocimiento(&store),
             "leer" => leer_conocimiento(&store, &clase, &nombre, &destino),
+            "grafo" => grafo_conocimiento(&store),
             "guardar" => guardar_conocimiento(
                 &store,
                 &Edicion {
@@ -313,7 +314,7 @@ async fn conocimiento(root: Option<&Path>, accion: &str, value: &Value) -> Strin
                     cuerpo: &cuerpo,
                 },
             ),
-            _ => Err("conocimiento admite listar, leer o guardar".to_string()),
+            _ => Err("conocimiento admite listar, leer, guardar o grafo".to_string()),
         }
     })
     .await
@@ -354,6 +355,26 @@ fn listar_conocimiento(store: &KnowledgeStore) -> Result<String, String> {
         })).collect::<Vec<_>>(),
     }))
     .map_err(|error| format!("No se pudo serializar el knowledge: {error}"))
+}
+
+fn grafo_conocimiento(store: &KnowledgeStore) -> Result<String, String> {
+    let graph = store.knowledge_graph().map_err(|error| error.to_string())?;
+    serde_json::to_string(&json!({
+        "tipo": "conocimiento",
+        "accion": "grafo",
+        "nodos": graph.nodes.iter().map(|node| json!({
+            "id": node.id,
+            "clase": node.kind.clave(),
+            "titulo": node.title,
+            "nombre": node.name,
+            "destino": node.target,
+        })).collect::<Vec<_>>(),
+        "aristas": graph.edges.iter().map(|edge| json!({
+            "desde": edge.from,
+            "hacia": edge.to,
+        })).collect::<Vec<_>>(),
+    }))
+    .map_err(|error| format!("No se pudo serializar el grafo: {error}"))
 }
 
 fn leer_conocimiento(

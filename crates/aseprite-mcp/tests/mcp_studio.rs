@@ -142,6 +142,7 @@ async fn el_estudio_cede_el_puerto_ocupado_y_el_websocket_recibe_la_mutacion() {
     assert!(pagina.contains("Máscara"));
     assert!(pagina.contains("Knowledge"));
     assert!(pagina.contains("id=\"cuerpo\""));
+    assert!(pagina.contains("id=\"grafo\""));
 
     let mut socket = conectar_eventos(port).await;
 
@@ -484,6 +485,19 @@ async fn el_editor_lista_una_skill_y_guarda_el_markdown_sin_frontmatter_a_mano()
     assert_eq!(doc["titulo"], "Animación de personajes");
     assert!(doc["cuerpo"].as_str().unwrap().contains("poses clave"));
     assert!(doc["skills"].as_str().unwrap().contains("idle"));
+
+    enviar_texto(&mut socket, r#"{"conocimiento":"grafo"}"#).await;
+    let red = leer_tipo(&mut socket, "conocimiento").await;
+    let doc: Value = serde_json::from_str(&red).unwrap();
+    assert_eq!(doc["accion"], "grafo");
+    assert!(
+        doc["aristas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|edge| { edge["desde"] == "skill:character" && edge["hacia"] == "skill:idle" }),
+        "{red}"
+    );
 
     enviar_texto(
         &mut socket,
