@@ -146,6 +146,9 @@ async fn el_estudio_cede_el_puerto_ocupado_y_el_websocket_recibe_la_mutacion() {
     assert!(pagina.contains("data-soltar=\"referencia\""));
     assert!(pagina.contains("Vista del agente"));
     assert!(pagina.contains("id=\"vista-hoja\""));
+    assert!(pagina.contains("Abrir en Aseprite"));
+    assert!(pagina.contains("id=\"aviso-aseprite\""));
+    assert!(pagina.contains("No guardes desde Aseprite mientras el agente esté dibujando."));
 
     let mut socket = conectar_eventos(port).await;
 
@@ -273,6 +276,80 @@ async fn abrir_por_el_websocket_compone_el_lienzo_y_una_ruta_mala_no_cierra_la_s
     let error = leer_tipo(&mut socket, "error").await;
     assert!(error.contains(".."), "{error}");
 
+    enviar_texto(
+        &mut socket,
+        &json!({ "abrir": sprite.to_string_lossy() }).to_string(),
+    )
+    .await;
+    let otra = leer_tipo(&mut socket, "lienzo").await;
+    assert!(otra.contains("\"ancho\":2"), "{otra}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+    drop(socket);
+    let _ = client.cancel().await;
+    server_task.abort();
+}
+
+#[tokio::test]
+async fn abrir_en_aseprite_ignora_la_ruta_del_cliente_y_el_socket_sigue() {
+    let port = puerto_libre().await;
+    let (server_io, client_io) = tokio::io::duplex(64 * 1024);
+    let server = AsepriteMcpServer::with_studio_port(port);
+    let server_task = tokio::spawn(async move {
+        let running = server.serve(server_io).await.expect("servidor");
+        let _ = running.waiting().await;
+    });
+    let client = TestMcpClient.serve(client_io).await.expect("cliente");
+    let opened = client
+        .call_tool(
+            CallToolRequestParams::new("studio_control")
+                .with_arguments(json!({ "action": "open" }).as_object().cloned().unwrap()),
+        )
+        .await
+        .expect("abrir estudio");
+    assert_ne!(opened.is_error, Some(true), "{}", text_of(&opened));
+    let body: Value = serde_json::from_str(&text_of(&opened)).unwrap();
+    let studio_port = body["puerto"].as_u64().unwrap() as u16;
+
+    let dir = std::env::temp_dir().join(format!(
+        "aseprite-mcp-escritorio-{}-{studio_port}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let sprite = dir.join("hero.aseprite");
+    std::fs::write(&sprite, sprite_plano([0, 0, 255, 255])).unwrap();
+
+    let mut socket = conectar_eventos(studio_port).await;
+    enviar_texto(
+        &mut socket,
+        r#"{"escritorio":"C:/Windows/System32/notepad.exe"}"#,
+    )
+    .await;
+    let sin_archivo = leer_tipo(&mut socket, "error").await;
+    assert!(sin_archivo.contains("Abre un .aseprite"), "{sin_archivo}");
+    assert!(!sin_archivo.contains("notepad"), "{sin_archivo}");
+
+    enviar_texto(
+        &mut socket,
+        &json!({ "abrir": sprite.to_string_lossy() }).to_string(),
+    )
+    .await;
+    let lienzo = leer_tipo(&mut socket, "lienzo").await;
+    assert!(lienzo.contains("\"ancho\":2"), "{lienzo}");
+
+    std::fs::remove_file(&sprite).unwrap();
+    enviar_texto(
+        &mut socket,
+        r#"{"escritorio":"C:/Windows/System32/notepad.exe"}"#,
+    )
+    .await;
+    let falta = leer_tipo(&mut socket, "error").await;
+    assert!(falta.contains("No se encontró"), "{falta}");
+    assert!(falta.contains("hero.aseprite"), "{falta}");
+    assert!(!falta.contains("notepad"), "{falta}");
+
+    std::fs::write(&sprite, sprite_plano([0, 0, 255, 255])).unwrap();
     enviar_texto(
         &mut socket,
         &json!({ "abrir": sprite.to_string_lossy() }).to_string(),
@@ -567,6 +644,8 @@ async fn soltar_un_png_en_la_skill_escribe_refs_y_el_socket_sigue() {
     assert!(pagina.contains("data-soltar=\"referencia\""));
     assert!(pagina.contains("Vista del agente"));
     assert!(pagina.contains("id=\"vista-hoja\""));
+    assert!(pagina.contains("Abrir en Aseprite"));
+    assert!(pagina.contains("id=\"aviso-aseprite\""));
 
     let mut socket = conectar_eventos(studio_port).await;
     let png = b"\x89PNG\r\n\x1a\npunto";

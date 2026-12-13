@@ -32,6 +32,7 @@ nav { display: flex; gap: 0.4rem; margin: 0.6rem 0; }
 #grafo { display: block; width: 100%; height: 220px; margin-bottom: 0.6rem; background: #fff; border: 1px solid #ccc; }
 #grafo text { font: 12px sans-serif; fill: #1c1c1c; }
 #rotos { min-height: 1.2rem; color: #a32020; }
+#aviso-aseprite { color: #a32020; }
 #vista-refs { display: flex; flex-wrap: wrap; gap: 0.3rem; }
 #vista-hoja { image-rendering: pixelated; background: #fff; margin-top: 0.4rem; }
 #vista-datos { white-space: pre-wrap; font: 12px/1.4 ui-monospace, monospace; }
@@ -48,7 +49,9 @@ nav { display: flex; gap: 0.4rem; margin: 0.6rem 0; }
 <form id="abrir-forma">
   <label>Archivo <input id="ruta" type="text" spellcheck="false" autocomplete="off"></label>
   <button type="submit">Abrir</button>
+  <button type="button" id="abrir-aseprite">Abrir en Aseprite</button>
 </form>
+<p id="aviso-aseprite">No guardes desde Aseprite mientras el agente esté dibujando.</p>
 <div id="estudio">
   <aside>
     <h2>Capas</h2>
@@ -180,15 +183,27 @@ socket.onmessage = (message) => {
     return;
   }
   if (data.tipo === "error") { estado.textContent = data.mensaje || "Error"; return; }
+  if (data.tipo === "aseprite") {
+    estado.textContent = data.aviso || "Abierto en Aseprite.";
+    return;
+  }
   if (data.tool) {
     anotarEvento(data);
     estado.textContent = "Mutación: " + data.tool;
+    // shortcut: el aviso no distingue el trazo en curso, atarlo al lock si hay que apagarlo al terminar.
   }
 };
 
 document.getElementById("abrir-forma").addEventListener("submit", (event) => {
   event.preventDefault();
   enviar({ abrir: rutaInput.value.trim() });
+});
+document.getElementById("abrir-aseprite").addEventListener("click", () => {
+  if (!rutaActual) {
+    estado.textContent = "Abre un .aseprite antes de abrirlo en Aseprite";
+    return;
+  }
+  enviar({ escritorio: true });
 });
 zoomInput.addEventListener("change", () => { zoomTocado = true; redibujar(); });
 document.getElementById("zoom-menos").addEventListener("click", () => cambiarZoom(-1));

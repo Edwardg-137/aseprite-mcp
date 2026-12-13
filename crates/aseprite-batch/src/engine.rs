@@ -130,6 +130,11 @@ impl<S: ProcessSpawner + std::fmt::Debug> BatchEngine<S> {
         self.events.subscribe()
     }
 
+    /// Ejecutable que usan las mutaciones. Puede no existir: el fallo aparece al lanzarlo.
+    pub fn binary(&self) -> &Path {
+        self.runner.binary()
+    }
+
     /// Historial del sprite, del paso más antiguo al más reciente.
     pub fn list_snapshots(&self, path: &Path) -> Vec<SnapshotInfo> {
         self.snapshots.list(path)

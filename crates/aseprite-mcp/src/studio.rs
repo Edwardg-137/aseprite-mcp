@@ -382,6 +382,9 @@ async fn orden_del_cliente(
             Err(message) => error_json(&message),
         });
     }
+    if value.get("escritorio").is_some() {
+        return Some(abrir_en_escritorio(batch, vista.ruta.as_deref()));
+    }
     let capa = texto(&value, "capa")?;
     let capa = capa.trim();
     vista.capa = if capa.is_empty() {
@@ -682,6 +685,69 @@ fn con_historial(batch: &BatchEngine, ruta: &str, mensaje: String) -> String {
         .collect::<Vec<_>>();
     value["historial"] = json!(pasos);
     value.to_string()
+}
+
+const AVISO_ESCRITORIO: &str = "No guardes desde Aseprite mientras el agente esté dibujando.";
+
+fn abrir_en_escritorio(batch: &BatchEngine, ruta: Option<&str>) -> String {
+    let Some(ruta) = ruta else {
+        return error_json("Abre un .aseprite antes de abrirlo en Aseprite");
+    };
+    let ruta = match preparar_ruta(ruta) {
+        Ok(ruta) => ruta,
+        Err(message) => return error_json(&message),
+    };
+    if !Path::new(&ruta).is_file() {
+        return error_json(&format!("No se encontró el archivo '{ruta}'"));
+    }
+    let binary = batch.binary();
+    if binary_explicito_ausente(binary) {
+        return error_json(&format!(
+            "La ruta configurada en ASEPRITE_PATH no existe: {}",
+            binary.display()
+        ));
+    }
+    match lanzar_escritorio(binary, &ruta) {
+        Ok(()) => json!({
+            "tipo": "aseprite",
+            "ruta": ruta,
+            "aviso": AVISO_ESCRITORIO,
+        })
+        .to_string(),
+        Err(message) => error_json(&message),
+    }
+}
+
+fn binary_explicito_ausente(binary: &Path) -> bool {
+    binary
+        .parent()
+        .is_some_and(|parent| !parent.as_os_str().is_empty())
+        && !binary.is_file()
+}
+
+fn comando_escritorio(binary: &Path, ruta: &str) -> std::process::Command {
+    let mut command = std::process::Command::new(binary);
+    command
+        .arg(ruta)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    command
+}
+
+fn lanzar_escritorio(binary: &Path, ruta: &str) -> Result<(), String> {
+    let mut child = comando_escritorio(binary, ruta).spawn().map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            "No se encontró Aseprite. Define ASEPRITE_PATH o instala el ejecutable en PATH"
+                .to_string()
+        } else {
+            format!("No se pudo abrir Aseprite: {error}")
+        }
+    })?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }
 
 fn preparar_ruta(raw: &str) -> Result<String, String> {
@@ -1038,5 +1104,25 @@ mod tests {
         let frame = builder.add_frame(100);
         builder.add_compressed_cel(frame, capa, 0, 0, 2, 2, 255, 0, &color.repeat(4));
         builder.build()
+    }
+
+    #[test]
+    fn el_escritorio_exige_el_archivo_abierto_y_no_usa_un_shell() {
+        let batch = BatchEngine::session();
+        let vacio = abrir_en_escritorio(&batch, None);
+        assert!(vacio.contains("Abre un .aseprite"), "{vacio}");
+        let falta = abrir_en_escritorio(&batch, Some(r"C:\no-existe-aseprite-mcp\hero.aseprite"));
+        assert!(falta.contains("No se encontró"), "{falta}");
+        let traviesa = abrir_en_escritorio(&batch, Some("../fuera.aseprite"));
+        assert!(traviesa.contains(".."), "{traviesa}");
+        assert!(!binary_explicito_ausente(Path::new("aseprite.exe")));
+        assert!(binary_explicito_ausente(Path::new(
+            r"C:\no-existe-aseprite-mcp\aseprite.exe"
+        )));
+
+        let comando = comando_escritorio(Path::new("aseprite.exe"), r"C:\dibujo\hero.aseprite");
+        assert_eq!(comando.get_program(), std::ffi::OsStr::new("aseprite.exe"));
+        let args: Vec<_> = comando.get_args().collect();
+        assert_eq!(args, [std::ffi::OsStr::new(r"C:\dibujo\hero.aseprite")]);
     }
 }
