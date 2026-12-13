@@ -77,8 +77,8 @@ async fn el_servidor_expone_el_motor_de_documentos() {
     let tools = client.list_all_tools().await.expect("listar");
     assert_eq!(
         tools.len(),
-        71,
-        "el catálogo debe sumar las seis herramientas de knowledge"
+        72,
+        "el catálogo debe incluir knowledge y studio_control"
     );
     let names: HashSet<_> = tools.iter().map(|tool| tool.name.to_string()).collect();
     for name in [

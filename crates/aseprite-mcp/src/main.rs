@@ -27,20 +27,16 @@ async fn main() -> ExitCode {
     let cli = Cli::parse();
 
     if let Some(Commands::Studio { port }) = cli.command {
-        eprintln!(
-            "El modo independiente Live Studio (127.0.0.1:{port}) se integrará en la Fase 4 de desarrollo."
-        );
-        return ExitCode::SUCCESS;
+        return run_studio(port).await;
     }
 
-    if cli.ui {
-        tracing::info!(
-            port = cli.port,
-            "Bandera --ui detectada; la interfaz web Live Studio se activará en la Fase 4"
-        );
+    let server = AsepriteMcpServer::with_studio_port(cli.port);
+    if cli.ui
+        && let Err(error) = server.open_studio().await
+    {
+        eprintln!("Live Studio no se pudo abrir ({error}). La sesión MCP sigue activa.");
     }
 
-    let server = AsepriteMcpServer::new();
     match server.serve(rmcp::transport::stdio()).await {
         Ok(running) => {
             if let Err(err) = running.waiting().await {
@@ -54,4 +50,57 @@ async fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+async fn run_studio(port: u16) -> ExitCode {
+    let server = AsepriteMcpServer::with_studio_port(port);
+    match server.open_studio().await {
+        Ok(info) => {
+            if let Err(error) = open_browser(&info.url) {
+                eprintln!("No se pudo abrir el navegador ({error}). Abre {}", info.url);
+            }
+            if tokio::signal::ctrl_c().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("No se pudo abrir Live Studio: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn open_browser(url: &str) -> std::io::Result<()> {
+    let mut command = browser_command(url);
+    command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let mut child = command.spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+#[cfg(windows)]
+fn browser_command(url: &str) -> std::process::Command {
+    let mut command = std::process::Command::new("cmd");
+    command.args(["/C", "start", "", url]);
+    command
+}
+
+#[cfg(target_os = "macos")]
+fn browser_command(url: &str) -> std::process::Command {
+    let mut command = std::process::Command::new("open");
+    command.arg(url);
+    command
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn browser_command(url: &str) -> std::process::Command {
+    let mut command = std::process::Command::new("xdg-open");
+    command.arg(url);
+    command
 }

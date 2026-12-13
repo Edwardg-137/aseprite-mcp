@@ -1,6 +1,7 @@
-//! Lua libre y el historial de snapshots.
+//! Lua libre, el historial de snapshots y el arranque de Live Studio.
 //!
 //! El script no se envuelve ni se guarda solo. Listar y restaurar no abren Aseprite.
+//! `studio_control` no los sustituye: solo abre el servidor local o dice si está activo.
 
 use std::path::Path;
 
@@ -16,6 +17,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::server::AsepriteMcpServer;
+use crate::studio::StudioInfo;
 use crate::tools::{tool_error, tool_json};
 
 const MAX_SCRIPT_BYTES: usize = 65_536;
@@ -41,6 +43,12 @@ pub struct RevertSnapshotParams {
     pub filename: String,
     /// Identificador devuelto por la herramienta que hizo el cambio, o por `list_snapshots`.
     pub snapshot_id: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct StudioControlParams {
+    /// `open` levanta el servidor. `status` consulta si está activo y en qué URL.
+    pub action: String,
 }
 
 #[tool_router(router = control_router, vis = "pub(crate)")]
@@ -143,6 +151,29 @@ impl AsepriteMcpServer {
             Err(error) => tool_error(error.to_string()),
         }
     }
+
+    #[tool(
+        name = "studio_control",
+        description = "Abre el Live Studio en 127.0.0.1 o consulta si ya está activo. action=open levanta el servidor en el puerto pedido (8420 por defecto) o en el siguiente libre, y devuelve la URL. action=status dice si está activo, sin abrir nada. No lista ni restaura snapshots: para eso están list_snapshots y revert_snapshot. Si el puerto no se puede abrir, la sesión MCP sigue.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true
+        )
+    )]
+    async fn studio_control(
+        &self,
+        Parameters(params): Parameters<StudioControlParams>,
+    ) -> Result<CallToolResult, McpError> {
+        match params.action.trim() {
+            "open" => match self.open_studio().await {
+                Ok(info) => tool_json(&studio_json(Some(&info))),
+                Err(message) => tool_error(message),
+            },
+            "status" => tool_json(&studio_json(self.studio_status().await.as_ref())),
+            _ => tool_error("action admite open o status"),
+        }
+    }
 }
 
 impl AsepriteMcpServer {
@@ -221,6 +252,21 @@ fn script_json(message: &str, stdout: &str, snapshot_id: Option<&str>) -> Value 
         "salida": salida,
         "snapshot_id": snapshot_id,
     })
+}
+
+fn studio_json(info: Option<&StudioInfo>) -> Value {
+    match info {
+        Some(info) => json!({
+            "activo": true,
+            "url": info.url,
+            "puerto": info.port,
+            "mensaje": format!("Live Studio en {}", info.url),
+        }),
+        None => json!({
+            "activo": false,
+            "mensaje": "Live Studio no está activo",
+        }),
+    }
 }
 
 fn restore_json(filename: &str, report: MutationReport) -> Value {

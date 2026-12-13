@@ -11,6 +11,8 @@ use rmcp::{
     tool_handler,
 };
 
+use crate::studio::{Studio, StudioInfo};
+
 const SERVER_INSTRUCTIONS: &str = "\
 Servidor MCP en Rust para creación, inspección y animación de Pixel Art con Aseprite.
 
@@ -60,7 +62,8 @@ Knowledge:
 
 Lua y snapshots:
 - `run_lua_script` es el último recurso. No guarda el sprite por su cuenta: si lo modificas, llama a `spr:saveAs(spr.filename)`. Una línea `ERROR:` se trata como fallo.
-- `list_snapshots` muestra el historial de un archivo, del paso más antiguo al más reciente. `revert_snapshot` restaura los bytes previos a ese paso. Si el archivo no existía, restaurar lo borra. El estudio visual llega en una fase posterior.
+- `list_snapshots` muestra el historial de un archivo, del paso más antiguo al más reciente. `revert_snapshot` restaura los bytes previos a ese paso. Si el archivo no existía, restaurar lo borra.
+- `studio_control` con action=open abre Live Studio en 127.0.0.1 (8420 o el siguiente puerto libre) y action=status dice si está activo y en qué URL. No lista ni restaura snapshots. Si el puerto no se puede abrir, la sesión MCP sigue.
 
 Flujo de inspección recomendado:
 - Usa `get_sprite_info` para conocer tamaño, capas, duraciones, tags, slices y bounding boxes (`include_bounds=true`).
@@ -74,6 +77,7 @@ pub struct AsepriteMcpServer {
     pub(crate) batch: Arc<BatchEngine>,
     /// `None` lee `ASEPRITE_KNOWLEDGE_DIR` en cada llamada de knowledge.
     pub(crate) knowledge_root: Option<PathBuf>,
+    pub(crate) studio: Studio,
 }
 
 impl std::fmt::Debug for AsepriteMcpServer {
@@ -93,15 +97,30 @@ impl Default for AsepriteMcpServer {
 impl AsepriteMcpServer {
     /// Construye una nueva instancia del servidor MCP con el catálogo de herramientas registrado.
     pub fn new() -> Self {
-        Self::assemble(None)
+        Self::assemble(None, crate::studio::DEFAULT_STUDIO_PORT)
     }
 
     /// Usa `root` como carpeta de knowledge en lugar de `ASEPRITE_KNOWLEDGE_DIR`.
     pub fn with_knowledge_root(root: impl Into<PathBuf>) -> Self {
-        Self::assemble(Some(root.into()))
+        Self::assemble(Some(root.into()), crate::studio::DEFAULT_STUDIO_PORT)
     }
 
-    fn assemble(knowledge_root: Option<PathBuf>) -> Self {
+    /// Fija el primer puerto de Live Studio. No abre ningún socket.
+    pub fn with_studio_port(port: u16) -> Self {
+        Self::assemble(None, port)
+    }
+
+    /// Abre Live Studio en el puerto fijado, o en el siguiente libre.
+    pub async fn open_studio(&self) -> Result<StudioInfo, String> {
+        self.studio.open().await
+    }
+
+    /// `None` si el proceso todavía no escucha.
+    pub(crate) async fn studio_status(&self) -> Option<StudioInfo> {
+        self.studio.status().await
+    }
+
+    fn assemble(knowledge_root: Option<PathBuf>, studio_port: u16) -> Self {
         let tool_router = Self::inspect_router()
             + Self::canvas_router()
             + Self::draw_router()
@@ -112,10 +131,13 @@ impl AsepriteMcpServer {
             + Self::export_router()
             + Self::knowledge_router()
             + Self::control_router();
+        let batch = Arc::new(BatchEngine::session());
+        let studio = Studio::new(Arc::clone(&batch), studio_port);
         Self {
             tool_router,
-            batch: Arc::new(BatchEngine::session()),
+            batch,
             knowledge_root,
+            studio,
         }
     }
 }

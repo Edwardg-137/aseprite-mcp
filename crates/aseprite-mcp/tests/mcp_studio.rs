@@ -1,0 +1,299 @@
+//! Live Studio local: el headless no escucha, el puerto ocupado cede el sitio
+//! y el WebSocket recibe el `MutationEvent` del mismo bus.
+
+use std::net::Ipv4Addr;
+use std::time::Duration;
+
+use aseprite_format::{ColorMode, SpriteBuilder};
+use aseprite_mcp::AsepriteMcpServer;
+use rmcp::{
+    ClientHandler, ServiceExt,
+    model::{CallToolRequestParams, ClientCapabilities, ClientConfig, Implementation},
+};
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+#[derive(Debug, Clone, Default)]
+struct TestMcpClient;
+
+impl ClientHandler for TestMcpClient {
+    fn get_info(&self) -> ClientConfig {
+        ClientConfig::new(
+            ClientCapabilities::default(),
+            Implementation::new("test-client", "0.1.0"),
+        )
+    }
+}
+
+fn text_of(result: &rmcp::model::CallToolResult) -> String {
+    result
+        .content
+        .first()
+        .and_then(|block| block.as_text())
+        .map(|text| text.text.clone())
+        .unwrap_or_default()
+}
+
+fn sprite_bytes() -> Vec<u8> {
+    SpriteBuilder::new(2, 2, ColorMode::Rgba).build()
+}
+
+async fn puerto_libre() -> u16 {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .expect("puerto libre");
+    listener.local_addr().expect("dirección").port()
+}
+
+#[tokio::test]
+async fn el_mcp_headless_no_abre_el_puerto() {
+    let port = puerto_libre().await;
+    let (server_io, client_io) = tokio::io::duplex(64 * 1024);
+    let server = AsepriteMcpServer::with_studio_port(port);
+    let server_task = tokio::spawn(async move {
+        let running = server.serve(server_io).await.expect("servidor");
+        let _ = running.waiting().await;
+    });
+    let client = TestMcpClient.serve(client_io).await.expect("cliente");
+
+    let status = client
+        .call_tool(
+            CallToolRequestParams::new("studio_control")
+                .with_arguments(json!({ "action": "status" }).as_object().cloned().unwrap()),
+        )
+        .await
+        .expect("status");
+    assert_ne!(status.is_error, Some(true), "{}", text_of(&status));
+    let body: Value = serde_json::from_str(&text_of(&status)).unwrap();
+    assert_eq!(body["activo"], false);
+
+    TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+        .await
+        .expect("el modo headless ocupó el puerto");
+
+    let _ = client.cancel().await;
+    server_task.abort();
+}
+
+#[tokio::test]
+async fn el_estudio_cede_el_puerto_ocupado_y_el_websocket_recibe_la_mutacion() {
+    let (ocupado, preferido) = {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .expect("puerto ocupado");
+        let port = listener.local_addr().expect("dirección").port();
+        (listener, port)
+    };
+
+    let (server_io, client_io) = tokio::io::duplex(64 * 1024);
+    let server = AsepriteMcpServer::with_studio_port(preferido);
+    let server_task = tokio::spawn(async move {
+        let running = server.serve(server_io).await.expect("servidor");
+        let _ = running.waiting().await;
+    });
+    let client = TestMcpClient.serve(client_io).await.expect("cliente");
+
+    let tools = client.list_all_tools().await.expect("listar");
+    let tool = tools
+        .iter()
+        .find(|tool| tool.name == "studio_control")
+        .expect("falta studio_control");
+    let description = tool.description.as_deref().unwrap_or("");
+    assert!(description.len() > 40, "descripción corta: {description}");
+    let props = serde_json::to_value(tool.input_schema.as_ref()).unwrap();
+    assert!(props["properties"].get("action").is_some());
+    for name in ["list_snapshots", "revert_snapshot"] {
+        assert!(
+            tools.iter().any(|tool| tool.name == name),
+            "{name} debe seguir siendo una herramienta aparte"
+        );
+    }
+
+    let opened = client
+        .call_tool(
+            CallToolRequestParams::new("studio_control")
+                .with_arguments(json!({ "action": "open" }).as_object().cloned().unwrap()),
+        )
+        .await
+        .expect("abrir");
+    assert_ne!(opened.is_error, Some(true), "{}", text_of(&opened));
+    let body: Value = serde_json::from_str(&text_of(&opened)).unwrap();
+    assert_eq!(body["activo"], true);
+    let port = body["puerto"].as_u64().expect("puerto") as u16;
+    assert_ne!(port, preferido, "debe saltar el puerto ocupado");
+    let url = body["url"].as_str().expect("url");
+    assert_eq!(url, format!("http://127.0.0.1:{port}/"));
+    assert_eq!(ocupado.local_addr().expect("ocupado").port(), preferido);
+
+    let pagina = leer_pagina(port).await;
+    assert!(
+        pagina.starts_with("HTTP/1.1 200"),
+        "la página no respondió 200: {pagina}"
+    );
+    assert!(pagina.contains("Live Studio"));
+    assert!(pagina.contains("/ws"));
+
+    let mut socket = conectar_eventos(port).await;
+
+    let dir = std::env::temp_dir().join(format!(
+        "aseprite-mcp-studio-{}-{preferido}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    let source = dir.join("origen.aseprite");
+    let dest = dir.join("copia.aseprite");
+    std::fs::write(&source, sprite_bytes()).expect("origen");
+    let copied = client
+        .call_tool(
+            CallToolRequestParams::new("copy_sprite").with_arguments(
+                json!({
+                    "filename": source.to_string_lossy(),
+                    "output_filename": dest.to_string_lossy()
+                })
+                .as_object()
+                .cloned()
+                .unwrap(),
+            ),
+        )
+        .await
+        .expect("copiar");
+    assert_ne!(copied.is_error, Some(true), "{}", text_of(&copied));
+
+    let evento = tokio::time::timeout(Duration::from_secs(5), leer_texto(&mut socket))
+        .await
+        .expect("el websocket no envió la mutación");
+    assert!(
+        evento.contains("\"tool\":\"copy_sprite\""),
+        "evento inesperado: {evento}"
+    );
+
+    let again = client
+        .call_tool(
+            CallToolRequestParams::new("studio_control")
+                .with_arguments(json!({ "action": "open" }).as_object().cloned().unwrap()),
+        )
+        .await
+        .expect("abrir otra vez");
+    assert_ne!(again.is_error, Some(true), "{}", text_of(&again));
+    let again_body: Value = serde_json::from_str(&text_of(&again)).unwrap();
+    assert_eq!(again_body["puerto"], port);
+
+    let bad = client
+        .call_tool(
+            CallToolRequestParams::new("studio_control")
+                .with_arguments(json!({ "action": "revert" }).as_object().cloned().unwrap()),
+        )
+        .await
+        .expect("acción ajena");
+    assert_eq!(bad.is_error, Some(true));
+    assert!(text_of(&bad).contains("open"));
+
+    let status = client
+        .call_tool(
+            CallToolRequestParams::new("studio_control")
+                .with_arguments(json!({ "action": "status" }).as_object().cloned().unwrap()),
+        )
+        .await
+        .expect("la sesión MCP sigue");
+    assert_ne!(status.is_error, Some(true), "{}", text_of(&status));
+    let status_body: Value = serde_json::from_str(&text_of(&status)).unwrap();
+    assert_eq!(status_body["puerto"], port);
+
+    let _ = std::fs::remove_dir_all(&dir);
+    drop(ocupado);
+    drop(socket);
+    let _ = client.cancel().await;
+    server_task.abort();
+}
+
+async fn leer_pagina(port: u16) -> String {
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+        .await
+        .expect("conectar");
+    let request = format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .expect("escribir");
+    stream.flush().await.expect("vaciar");
+    let mut body = Vec::new();
+    stream.read_to_end(&mut body).await.expect("leer");
+    String::from_utf8(body).expect("utf-8")
+}
+
+async fn conectar_eventos(port: u16) -> TcpStream {
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+        .await
+        .expect("conectar ws");
+    let request = format!(
+        "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    );
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .expect("escribir");
+    stream.flush().await.expect("vaciar");
+    let header = tokio::time::timeout(Duration::from_secs(5), leer_cabecera(&mut stream))
+        .await
+        .expect("el websocket no contestó");
+    assert!(
+        header.contains("101"),
+        "el estudio no aceptó el websocket: {header}"
+    );
+    stream
+}
+
+async fn leer_cabecera(stream: &mut TcpStream) -> String {
+    let mut buf = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        stream.read_exact(&mut byte).await.expect("cabecera");
+        buf.push(byte[0]);
+        if buf.ends_with(b"\r\n\r\n") {
+            break;
+        }
+        assert!(buf.len() < 8192, "cabecera enorme");
+    }
+    String::from_utf8(buf).expect("utf-8")
+}
+
+async fn leer_texto(stream: &mut TcpStream) -> String {
+    loop {
+        let mut header = [0u8; 2];
+        stream.read_exact(&mut header).await.expect("frame");
+        let opcode = header[0] & 0x0f;
+        let masked = header[1] & 0x80 != 0;
+        let mut len = (header[1] & 0x7f) as usize;
+        if len == 126 {
+            let mut extended = [0u8; 2];
+            stream.read_exact(&mut extended).await.expect("longitud");
+            len = u16::from_be_bytes(extended) as usize;
+        } else if len == 127 {
+            panic!("el frame del estudio supera los 65535 bytes");
+        }
+        let mask = if masked {
+            let mut mask = [0u8; 4];
+            stream.read_exact(&mut mask).await.expect("máscara");
+            Some(mask)
+        } else {
+            None
+        };
+        let mut payload = vec![0u8; len];
+        if len > 0 {
+            stream.read_exact(&mut payload).await.expect("datos");
+        }
+        if let Some(mask) = mask {
+            for (index, byte) in payload.iter_mut().enumerate() {
+                *byte ^= mask[index % 4];
+            }
+        }
+        if opcode == 0x1 {
+            return String::from_utf8(payload).expect("utf-8");
+        }
+        if opcode == 0x8 {
+            panic!("el websocket se cerró antes del evento");
+        }
+    }
+}
