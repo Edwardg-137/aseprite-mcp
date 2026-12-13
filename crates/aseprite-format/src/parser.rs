@@ -585,8 +585,8 @@ impl SpriteFile {
                             cr.skip(8, "tileset external link")?;
                         }
                         let pixels_raw = if (flags & 2) != 0 && cr.remaining() >= 4 {
-                            let comp_len =
-                                (cr.read_u32("tileset compressed len")? as usize).min(cr.remaining());
+                            let comp_len = (cr.read_u32("tileset compressed len")? as usize)
+                                .min(cr.remaining());
                             let comp = cr.read_bytes(comp_len, "tileset compressed bytes")?;
                             Some(decompress_zlib(comp, "tileset embebido")?)
                         } else {

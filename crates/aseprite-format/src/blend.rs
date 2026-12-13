@@ -212,7 +212,11 @@ fn blend_rgb(backdrop: Rgba, src: Rgba, mode: BlendMode) -> (u8, u8, u8) {
                 let prod = mul_un8(b, s) as i32;
                 (b as i32 + s as i32 - 2 * prod).clamp(0, 255) as u8
             };
-            (ex(backdrop.r, src.r), ex(backdrop.g, src.g), ex(backdrop.b, src.b))
+            (
+                ex(backdrop.r, src.r),
+                ex(backdrop.g, src.g),
+                ex(backdrop.b, src.b),
+            )
         }
         BlendMode::Addition => (
             backdrop.r.saturating_add(src.r),

@@ -26,8 +26,8 @@ pub use contact_sheet::{
 pub use error::{AsepriteError, Result};
 pub use types::{
     BlendMode, CanvasRgba, Cel, CelContent, ColorMode, Frame, Layer, LayerFlags, LayerKind,
-    PaletteEntry, Rect, Rgba, Slice, SliceKey, SpriteFile, Tag, TagDirection, TilemapData,
-    Tileset, UserData, parse_frame_selection,
+    PaletteEntry, Rect, Rgba, Slice, SliceKey, SpriteFile, Tag, TagDirection, TilemapData, Tileset,
+    UserData, parse_frame_selection,
 };
 
 /// Versión del crate `aseprite-format`.
@@ -125,7 +125,7 @@ mod tests {
     fn modo_indexado_respeta_indice_transparente_y_capa_fondo() {
         let mut b = SpriteBuilder::new(2, 1, ColorMode::Indexed).transparent_index(0);
         b.set_palette(vec![
-            Rgba::new(10, 20, 30, 255),  // índice 0 (transparente en capas normales, opaco en background)
+            Rgba::new(10, 20, 30, 255), // índice 0 (transparente en capas normales, opaco en background)
             Rgba::new(250, 100, 50, 255), // índice 1
         ]);
         let bg = b.add_layer(LayerSpec::image("Background").with_background(true));
@@ -140,9 +140,7 @@ mod tests {
         assert_eq!(comp.get(0, 0), Rgba::new(10, 20, 30, 255));
         assert_eq!(comp.get(1, 0), Rgba::new(250, 100, 50, 255));
 
-        let fg_only = spr
-            .render_frame(1, Some("Foreground"))
-            .expect("fg aislado");
+        let fg_only = spr.render_frame(1, Some("Foreground")).expect("fg aislado");
         assert_eq!(fg_only.get(0, 0), Rgba::TRANSPARENT);
         assert_eq!(fg_only.get(1, 0), Rgba::new(250, 100, 50, 255));
     }
@@ -241,7 +239,9 @@ mod tests {
         assert_eq!(lint.orphan_pixels[0].y, 2);
 
         // 5. compare_frames
-        let diff = spr.compare_frames(1, 2, None, None).expect("compare_frames");
+        let diff = spr
+            .compare_frames(1, 2, None, None)
+            .expect("compare_frames");
         assert_eq!(diff.changed_pixels, 1);
         assert_eq!(diff.changed_bounds, Some(Rect::new(2, 2, 1, 1)));
 

@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  comprobar:
+    name: tests y clippy
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: tests
+        run: cargo test --workspace
+      - name: clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: formato
+        run: cargo fmt --all -- --check
+
+  binario:
+    name: binario de release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: comprobar
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: compilar
+        run: cargo build --release -p aseprite-mcp
+      - name: nombrar
+        id: paquete
+        shell: bash
+        run: |
+          set -euo pipefail
+          triple=$(rustc -vV | sed -n 's/^host: //p')
+          if [[ "$triple" == *windows* ]]; then
+            src="target/release/aseprite-mcp.exe"
+            nombre="aseprite-mcp-${triple}.exe"
+          else
+            src="target/release/aseprite-mcp"
+            nombre="aseprite-mcp-${triple}"
+          fi
+          cp "$src" "$nombre"
+          echo "nombre=$nombre" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.paquete.outputs.nombre }}
+          path: ${{ steps.paquete.outputs.nombre }}
+
+  publicar:
+    name: GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: binario
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*

@@ -194,8 +194,12 @@ impl SpriteBuilder {
     }
 
     pub fn add_tag(&mut self, name: impl Into<String>, from_1: u16, to_1: u16, dir: TagDirection) {
-        self.tags
-            .push((name.into(), from_1.saturating_sub(1), to_1.saturating_sub(1), dir));
+        self.tags.push((
+            name.into(),
+            from_1.saturating_sub(1),
+            to_1.saturating_sub(1),
+            dir,
+        ));
     }
 
     #[allow(clippy::too_many_arguments)]

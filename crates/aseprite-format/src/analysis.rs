@@ -432,21 +432,15 @@ fn parse_layer_ranges_map(specs: &[String]) -> Result<HashMap<String, Vec<(usize
             }
             let (s, e) = if let Some((l, r)) = p.split_once('-') {
                 let start = l.trim().parse::<usize>().map_err(|_| {
-                    AsepriteError::InvalidParameter(format!(
-                        "Rango inválido '{p}' en '{entry}'"
-                    ))
+                    AsepriteError::InvalidParameter(format!("Rango inválido '{p}' en '{entry}'"))
                 })?;
                 let end = r.trim().parse::<usize>().map_err(|_| {
-                    AsepriteError::InvalidParameter(format!(
-                        "Rango inválido '{p}' en '{entry}'"
-                    ))
+                    AsepriteError::InvalidParameter(format!("Rango inválido '{p}' en '{entry}'"))
                 })?;
                 (start, end)
             } else {
                 let single = p.parse::<usize>().map_err(|_| {
-                    AsepriteError::InvalidParameter(format!(
-                        "Frame inválido '{p}' en '{entry}'"
-                    ))
+                    AsepriteError::InvalidParameter(format!("Frame inválido '{p}' en '{entry}'"))
                 })?;
                 (single, single)
             };
@@ -642,14 +636,11 @@ impl SpriteFile {
         format: PixelReadFormat,
     ) -> Result<PixelReadResult> {
         let layer_opt = layer.map(str::trim).filter(|s| !s.is_empty());
-        let rect = region.unwrap_or_else(|| {
-            Rect::new(0, 0, self.width as u32, self.height as u32)
-        });
+        let rect = region.unwrap_or_else(|| Rect::new(0, 0, self.width as u32, self.height as u32));
 
-        let pixel_count = rect
-            .width
-            .checked_mul(rect.height)
-            .ok_or_else(|| AsepriteError::InvalidParameter("Región demasiado grande".to_string()))?;
+        let pixel_count = rect.width.checked_mul(rect.height).ok_or_else(|| {
+            AsepriteError::InvalidParameter("Región demasiado grande".to_string())
+        })?;
 
         let max_allowed = match format {
             PixelReadFormat::Rows => READ_ROWS_MAX_PIXELS,
@@ -788,7 +779,10 @@ impl SpriteFile {
         }
 
         let mut sorted: Vec<(Rgba, usize)> = counts.into_iter().collect();
-        sorted.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.to_array().cmp(&b.0.to_array())));
+        sorted.sort_by(|a, b| {
+            b.1.cmp(&a.1)
+                .then_with(|| a.0.to_array().cmp(&b.0.to_array()))
+        });
 
         let unique_colors = sorted.len();
         let top_colors: Vec<ColorUsageEntry> = sorted
@@ -1088,8 +1082,10 @@ impl SpriteFile {
             indices
         };
 
-        let mut layer_activity: HashMap<usize, usize> =
-            target_layer_indices.iter().map(|&idx| (idx, 0usize)).collect();
+        let mut layer_activity: HashMap<usize, usize> = target_layer_indices
+            .iter()
+            .map(|&idx| (idx, 0usize))
+            .collect();
 
         let mut total_cels = 0usize;
         let mut empty_frames = 0usize;
@@ -1117,7 +1113,10 @@ impl SpriteFile {
 
             for &lidx in &target_layer_indices {
                 let layer = &self.layers[lidx];
-                let has_cel = frame_ref.cels.iter().any(|c| c.layer_index as usize == lidx);
+                let has_cel = frame_ref
+                    .cels
+                    .iter()
+                    .any(|c| c.layer_index as usize == lidx);
                 if !has_cel {
                     continue;
                 }
@@ -1170,8 +1169,7 @@ impl SpriteFile {
 
             // Verificar solapamiento real de píxeles entre pares configurados.
             for (name_a, name_b) in &pairs {
-                let (Some(idx_a), Some(idx_b)) =
-                    (self.find_layer(name_a), self.find_layer(name_b))
+                let (Some(idx_a), Some(idx_b)) = (self.find_layer(name_a), self.find_layer(name_b))
                 else {
                     continue;
                 };

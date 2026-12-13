@@ -439,7 +439,8 @@ impl SpriteFile {
             let row_base = (cy * cw) as usize;
             for cx in start_x..end_x {
                 let tx = (pos_x + cx) as u32;
-                let src = self.decode_native_pixel(pixels_raw, row_base + cx as usize, is_background);
+                let src =
+                    self.decode_native_pixel(pixels_raw, row_base + cx as usize, is_background);
                 if src.a == 0 {
                     continue;
                 }
@@ -475,7 +476,8 @@ impl SpriteFile {
             let row_base = (cy * cw) as usize;
             for cx in start_x..end_x {
                 let tx = (pos_x + cx) as u32;
-                let src = self.decode_native_pixel(pixels_raw, row_base + cx as usize, is_background);
+                let src =
+                    self.decode_native_pixel(pixels_raw, row_base + cx as usize, is_background);
                 target.set(tx, ty, src);
             }
         }
@@ -561,11 +563,7 @@ impl SpriteFile {
                             continue;
                         }
                         let dst = target.get(tx as u32, ty as u32);
-                        target.set(
-                            tx as u32,
-                            ty as u32,
-                            blend_pixel(dst, src, opacity, mode),
-                        );
+                        target.set(tx as u32, ty as u32, blend_pixel(dst, src, opacity, mode));
                     }
                 }
             }
