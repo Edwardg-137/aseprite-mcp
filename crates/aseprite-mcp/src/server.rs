@@ -63,7 +63,7 @@ Knowledge:
 Lua y snapshots:
 - `run_lua_script` es el último recurso. No guarda el sprite por su cuenta: si lo modificas, llama a `spr:saveAs(spr.filename)`. Una línea `ERROR:` se trata como fallo.
 - `list_snapshots` muestra el historial de un archivo, del paso más antiguo al más reciente. `revert_snapshot` restaura los bytes previos a ese paso. Si el archivo no existía, restaurar lo borra.
-- `studio_control` con action=open abre Live Studio en 127.0.0.1 (8420 o el siguiente puerto libre) y action=status dice si está activo y en qué URL. La página muestra el lienzo del .aseprite: zoom, cuadrícula, reglas, capas, piel de cebolla y etiquetas. No lista ni restaura snapshots. Si el puerto no se puede abrir, la sesión MCP sigue.
+- `studio_control` con action=open abre Live Studio en 127.0.0.1 (8420 o el siguiente puerto libre) y action=status dice si está activo y en qué URL. La página muestra el lienzo y el historial: antes, después, la máscara de píxeles cambiados y restaurar un paso. No lista ni restaura snapshots por esta herramienta. Si el puerto no se puede abrir, la sesión MCP sigue.
 
 Flujo de inspección recomendado:
 - Usa `get_sprite_info` para conocer tamaño, capas, duraciones, tags, slices y bounding boxes (`include_bounds=true`).

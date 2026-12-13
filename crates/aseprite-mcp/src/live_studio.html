@@ -18,7 +18,10 @@ aside { min-width: 11rem; }
 #mesa.sin-reglas { grid-template-columns: max-content; grid-template-rows: max-content; }
 #mesa.sin-reglas #esquina, #mesa.sin-reglas #regla-x, #mesa.sin-reglas #regla-y { display: none; }
 canvas { display: block; image-rendering: pixelated; }
-#eventos { max-height: 7rem; overflow: auto; background: #f6f6f6; padding: 0.5rem; white-space: pre-wrap; word-break: break-word; }
+#historial { display: flex; flex-direction: column; gap: 0.25rem; max-height: 12rem; overflow: auto; }
+#historial div { display: flex; gap: 0.4rem; align-items: center; }
+#historial button.paso { text-align: left; flex: 1; }
+#comparacion { margin: 0.4rem 0; image-rendering: pixelated; background: #fff; }
 </style>
 </head>
 <body>
@@ -65,11 +68,19 @@ canvas { display: block; image-rendering: pixelated; }
     </div>
   </div>
 </div>
-<h2>Mutaciones</h2>
-<pre id="eventos" aria-live="polite"></pre>
+<h2>Historial</h2>
+<div id="modos-comparacion">
+  <button type="button" id="ver-antes">Antes</button>
+  <button type="button" id="ver-despues" aria-pressed="true">Después</button>
+  <button type="button" id="ver-mascara">Máscara</button>
+</div>
+<canvas id="comparacion" aria-label="Comparación del paso"></canvas>
+<div id="historial" aria-live="polite"></div>
 <script>
 const estado = document.getElementById("estado");
-const eventos = document.getElementById("eventos");
+const historial = document.getElementById("historial");
+const comparacionCanvas = document.getElementById("comparacion");
+const comparacionCtx = comparacionCanvas.getContext("2d");
 const rutaInput = document.getElementById("ruta");
 const zoomInput = document.getElementById("zoom");
 const capasBox = document.getElementById("capas");
@@ -91,6 +102,9 @@ let zoomTocado = false;
 let reproduciendo = false;
 let reloj = 0;
 let indice = 0;
+let pasos = [];
+let comparacion = null;
+let modoComparacion = "despues";
 
 const socket = new WebSocket("ws://" + location.host + "/ws");
 socket.onopen = () => { estado.textContent = "Escuchando mutaciones."; };
@@ -99,15 +113,21 @@ socket.onclose = () => { estado.textContent = "Conexión cerrada."; parar(); };
 socket.onmessage = (message) => {
   let data;
   try { data = JSON.parse(message.data); }
-  catch { eventos.textContent += message.data + "\n"; return; }
+  catch { estado.textContent = message.data; return; }
   if (data.tipo === "lienzo") {
+    if (Array.isArray(data.historial)) anotarHistorial(data.ruta, data.historial);
     try { aplicarLienzo(data); }
     catch { estado.textContent = "No se pudo dibujar el lienzo."; }
     return;
   }
+  if (data.tipo === "comparacion") {
+    try { aplicarComparacion(data); }
+    catch { estado.textContent = "No se pudo dibujar la comparación."; }
+    return;
+  }
   if (data.tipo === "error") { estado.textContent = data.mensaje || "Error"; return; }
   if (data.tool) {
-    eventos.textContent += message.data + "\n";
+    anotarEvento(data);
     estado.textContent = "Mutación: " + data.tool;
   }
 };
@@ -130,6 +150,9 @@ etiquetaSel.addEventListener("change", () => {
   else redibujar();
 });
 reproducirBtn.addEventListener("click", () => { if (reproduciendo) parar(); else reproducir(); });
+document.getElementById("ver-antes").addEventListener("click", () => elegirModo("antes"));
+document.getElementById("ver-despues").addEventListener("click", () => elegirModo("despues"));
+document.getElementById("ver-mascara").addEventListener("click", () => elegirModo("mascara"));
 
 function enviar(orden) {
   if (socket.readyState !== WebSocket.OPEN) {
@@ -167,6 +190,7 @@ function aplicarLienzo(data) {
   capaActiva = data.capa || "";
   rutaActual = data.ruta || "";
   rutaInput.value = rutaActual;
+  if (rutaNueva) comparacion = null;
   if (rutaNueva && !zoomTocado) {
     const cabe = Math.floor(128 / Math.max(ancho, alto, 1));
     zoomInput.value = String(limitarZoom(cabe));
@@ -328,6 +352,7 @@ function redibujar() {
     if (document.getElementById("cuadricula").checked) dibujarCuadricula(zoom);
   }
   if (reglas) { dibujarReglaX(zoom); dibujarReglaY(zoom); }
+  dibujarComparacion();
 }
 
 function dibujarCuadricula(zoom) {
@@ -403,6 +428,140 @@ function paso() {
 // Una duración de 0 ms reentraría en el mismo turno y congelaría la página.
 function espera(frame) {
   return Math.max(1, frame ? frame.ms : 1);
+}
+
+function anotarEvento(data) {
+  pasos.push({
+    id: data.snapshot_id || "",
+    ruta: data.path || "",
+    herramienta: data.tool || "paso",
+    argumentos: data.args_summary || "",
+    ms: data.diff_ms,
+    exito: data.success,
+    error: data.error || "",
+    pixeles: data.changed_pixels
+  });
+  pintarHistorial();
+}
+
+function anotarHistorial(ruta, lista) {
+  const conocidos = new Set(pasos.filter((paso) => paso.ruta === ruta && paso.id).map((paso) => paso.id));
+  const nuevos = [];
+  for (const paso of lista) {
+    if (!paso.id || conocidos.has(paso.id)) continue;
+    nuevos.push({
+      id: paso.id,
+      ruta: ruta,
+      herramienta: paso.herramienta,
+      argumentos: paso.argumentos || "",
+      creado: paso.creado
+    });
+  }
+  if (!nuevos.length) return;
+  pasos = nuevos.concat(pasos);
+  pintarHistorial();
+}
+
+function pintarHistorial() {
+  historial.replaceChildren();
+  for (const paso of pasos) {
+    const fila = document.createElement("div");
+    const titulo = document.createElement("button");
+    titulo.type = "button";
+    titulo.className = "paso";
+    titulo.textContent = lineaPaso(paso);
+    titulo.addEventListener("click", () => {
+      if (paso.id) enviar({ comparar: paso.id, ruta: paso.ruta });
+    });
+    fila.append(titulo);
+    if (paso.id) {
+      const restaurar = document.createElement("button");
+      restaurar.type = "button";
+      restaurar.textContent = "Restaurar";
+      restaurar.addEventListener("click", () => {
+        const seguro = window.confirm(
+          "Restaurar el archivo al estado anterior a «" + paso.herramienta + "». El archivo en disco cambia."
+        );
+        if (seguro) enviar({ restaurar: paso.id, ruta: paso.ruta });
+      });
+      fila.append(restaurar);
+    }
+    historial.append(fila);
+  }
+}
+
+function lineaPaso(paso) {
+  const partes = [paso.herramienta || "paso"];
+  if (Number.isFinite(paso.ms)) partes.push(paso.ms + " ms");
+  if (Number.isFinite(paso.pixeles)) partes.push(paso.pixeles + " px");
+  if (paso.exito === false) partes.push("error");
+  else if (paso.exito === true) partes.push("ok");
+  if (paso.argumentos) partes.push(paso.argumentos);
+  return partes.join(" · ");
+}
+
+function elegirModo(modo) {
+  modoComparacion = modo;
+  for (const item of [["ver-antes", "antes"], ["ver-despues", "despues"], ["ver-mascara", "mascara"]]) {
+    document.getElementById(item[0]).setAttribute("aria-pressed", item[1] === modo ? "true" : "false");
+  }
+  dibujarComparacion();
+}
+
+function aplicarComparacion(data) {
+  const decodificar = (lista) => (lista || []).map((frame) => rgbaALienzo(frame.rgba, data.ancho, data.alto));
+  comparacion = {
+    ancho: data.ancho,
+    alto: data.alto,
+    antes: decodificar(data.antes),
+    despues: decodificar(data.despues),
+    mascara: decodificar(data.mascara)
+  };
+  elegirModo("despues");
+}
+
+function dibujarComparacion() {
+  if (!comparacion) {
+    comparacionCanvas.width = 0;
+    comparacionCanvas.height = 0;
+    return;
+  }
+  const lista = comparacion[modoComparacion] || [];
+  const frame = lista[actual - 1] || lista[0];
+  const zoom = leerZoom();
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(1, comparacion.ancho * zoom);
+  const h = Math.max(1, comparacion.alto * zoom);
+  comparacionCanvas.width = w * dpr;
+  comparacionCanvas.height = h * dpr;
+  comparacionCanvas.style.width = w + "px";
+  comparacionCanvas.style.height = h + "px";
+  comparacionCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  comparacionCtx.imageSmoothingEnabled = false;
+  comparacionCtx.clearRect(0, 0, w, h);
+  if (!frame) return;
+  if (modoComparacion !== "mascara") {
+    const fondo = comparacionCtx.createImageData(comparacion.ancho, comparacion.alto);
+    for (let y = 0; y < comparacion.alto; y++) {
+      for (let x = 0; x < comparacion.ancho; x++) {
+        const i = (y * comparacion.ancho + x) * 4;
+        const rgb = colorFondo(x, y);
+        fondo.data[i] = rgb[0];
+        fondo.data[i + 1] = rgb[1];
+        fondo.data[i + 2] = rgb[2];
+        fondo.data[i + 3] = 255;
+      }
+    }
+    const off = document.createElement("canvas");
+    off.width = comparacion.ancho;
+    off.height = comparacion.alto;
+    const o = off.getContext("2d");
+    o.putImageData(fondo, 0, 0);
+    o.drawImage(frame, 0, 0);
+    comparacionCtx.drawImage(off, 0, 0, w, h);
+    return;
+  }
+  comparacionCtx.drawImage(frame, 0, 0, w, h);
 }
 </script>
 </body>

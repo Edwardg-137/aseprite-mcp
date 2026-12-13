@@ -11,7 +11,7 @@ use crate::error::BatchError;
 use crate::lock::{FileLockGuard, FileLockMap, canonical_sprite_key};
 use crate::lua::validate_sprite_path;
 use crate::runner::{AsepriteRunner, CommandOutput, ProcessSpawner, TokioSpawner};
-use crate::snapshot::{SnapshotInfo, SnapshotStore, replace_file_atomic};
+use crate::snapshot::{SnapshotAfter, SnapshotInfo, SnapshotStore, replace_file_atomic};
 
 const EVENT_CAPACITY: usize = 64;
 
@@ -133,6 +133,23 @@ impl<S: ProcessSpawner + std::fmt::Debug> BatchEngine<S> {
     /// Historial del sprite, del paso más antiguo al más reciente.
     pub fn list_snapshots(&self, path: &Path) -> Vec<SnapshotInfo> {
         self.snapshots.list(path)
+    }
+
+    /// Bytes del archivo justo antes y justo después de un paso.
+    ///
+    /// El después de un paso viejo es lo que capturó el paso siguiente.
+    /// En el paso más nuevo, el después es el archivo que hay ahora en disco.
+    pub async fn snapshot_pair(
+        &self,
+        path: &Path,
+        snapshot_id: &str,
+    ) -> Result<(Option<Vec<u8>>, Option<Vec<u8>>), BatchError> {
+        let (before, after) = self.snapshots.around(path, snapshot_id)?;
+        let after = match after {
+            SnapshotAfter::Saved(bytes) => bytes,
+            SnapshotAfter::CurrentFile => read_optional(path).await?,
+        };
+        Ok((before, after))
     }
 
     /// Ejecuta Lua sin abrir un sprite y sin guardar un snapshot.

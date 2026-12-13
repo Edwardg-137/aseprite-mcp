@@ -4,6 +4,7 @@
 //! No escucha hasta que alguien lo abre.
 
 use std::net::Ipv4Addr;
+use std::path::Path;
 use std::sync::Arc;
 
 use aseprite_batch::{BatchEngine, MutationEvent, validate_sprite_path};
@@ -30,6 +31,9 @@ const PAGINA: &str = include_str!("live_studio.html");
 
 // shortcut: 4 MiB de RGBA en bruto, comprimir el envío si un sprite de trabajo no cabe.
 const MAX_RGBA_BYTES: usize = 4 * 1024 * 1024;
+
+// Magenta opaco: no aparece en el sprite y marca solo el píxel que cambió.
+const MASCARA_RGBA: [u8; 4] = [255, 0, 255, 255];
 
 /// Dirección en la que quedó escuchando el estudio.
 #[derive(Debug)]
@@ -124,7 +128,7 @@ async fn pagina() -> Html<&'static str> {
 #[allow(clippy::unused_async)]
 async fn eventos(ws: WebSocketUpgrade, State(batch): State<Arc<BatchEngine>>) -> Response {
     let events = batch.subscribe();
-    ws.on_upgrade(move |socket| emitir(socket, events))
+    ws.on_upgrade(move |socket| emitir(socket, events, batch))
 }
 
 struct Vista {
@@ -137,7 +141,11 @@ enum Llegada {
     Cliente(Option<Result<Message, axum::Error>>),
 }
 
-async fn emitir(socket: WebSocket, mut events: broadcast::Receiver<MutationEvent>) {
+async fn emitir(
+    socket: WebSocket,
+    mut events: broadcast::Receiver<MutationEvent>,
+    batch: Arc<BatchEngine>,
+) {
     let (mut writer, mut reader) = socket.split();
     let mut vista = Vista {
         ruta: None,
@@ -175,7 +183,7 @@ async fn emitir(socket: WebSocket, mut events: broadcast::Receiver<MutationEvent
             Llegada::Evento(Err(broadcast::error::RecvError::Lagged(_))) => {}
             Llegada::Evento(Err(broadcast::error::RecvError::Closed)) => break,
             Llegada::Cliente(Some(Ok(Message::Text(text)))) => {
-                if let Some(mensaje) = orden_del_cliente(&text, &mut vista).await
+                if let Some(mensaje) = orden_del_cliente(&text, &mut vista, &batch).await
                     && enviar_texto(&mut writer, &mensaje).await.is_err()
                 {
                     break;
@@ -201,21 +209,28 @@ async fn enviar_texto(
     writer.send(Message::Text(payload.to_string().into())).await
 }
 
-async fn orden_del_cliente(text: &str, vista: &mut Vista) -> Option<String> {
+async fn orden_del_cliente(text: &str, vista: &mut Vista, batch: &BatchEngine) -> Option<String> {
     let value: Value = serde_json::from_str(text).ok()?;
-    if let Some(ruta) = value.get("abrir").and_then(|item| item.as_str()) {
+    if let Some(id) = texto(&value, "restaurar") {
+        return restaurar(batch, texto(&value, "ruta").unwrap_or(""), id).await;
+    }
+    if let Some(id) = texto(&value, "comparar") {
+        return Some(comparar(batch, texto(&value, "ruta").unwrap_or(""), id).await);
+    }
+    if let Some(ruta) = texto(&value, "abrir") {
         return Some(match preparar_ruta(ruta) {
             Ok(ruta) => {
                 vista.ruta = Some(ruta.clone());
                 vista.capa = None;
-                lienzo_para(&ruta, None)
-                    .await
-                    .unwrap_or_else(|message| error_json(&message))
+                match lienzo_para(&ruta, None).await {
+                    Ok(mensaje) => con_historial(batch, &ruta, mensaje),
+                    Err(message) => error_json(&message),
+                }
             }
             Err(message) => error_json(&message),
         });
     }
-    let capa = value.get("capa").and_then(|item| item.as_str())?;
+    let capa = texto(&value, "capa")?;
     let capa = capa.trim();
     vista.capa = if capa.is_empty() {
         None
@@ -239,6 +254,73 @@ async fn lienzo_para(ruta: &str, capa: Option<&str>) -> Result<String, String> {
         Ok(result) => result,
         Err(error) => Err(format!("No se pudo componer el lienzo: {error}")),
     }
+}
+
+fn texto<'a>(value: &'a Value, clave: &str) -> Option<&'a str> {
+    value.get(clave).and_then(|item| item.as_str())
+}
+
+async fn restaurar(batch: &BatchEngine, ruta: &str, id: &str) -> Option<String> {
+    let ruta = match preparar_ruta(ruta) {
+        Ok(ruta) => ruta,
+        Err(message) => return Some(error_json(&message)),
+    };
+    let id = id.trim();
+    if id.is_empty() {
+        return Some(error_json("Indica el paso a restaurar"));
+    }
+    match batch.revert_snapshot(Path::new(&ruta), id).await {
+        Ok(_) => None,
+        Err(error) => Some(error_json(&error.to_string())),
+    }
+}
+
+async fn comparar(batch: &BatchEngine, ruta: &str, id: &str) -> String {
+    let ruta = match preparar_ruta(ruta) {
+        Ok(ruta) => ruta,
+        Err(message) => return error_json(&message),
+    };
+    let id = id.trim().to_string();
+    if id.is_empty() {
+        return error_json("Indica el paso a comparar");
+    }
+    let (antes, despues) = match batch.snapshot_pair(Path::new(&ruta), &id).await {
+        Ok(pair) => pair,
+        Err(error) => return error_json(&error.to_string()),
+    };
+    match tokio::task::spawn_blocking(move || {
+        comparacion_json(&ruta, &id, antes.as_deref(), despues.as_deref())
+    })
+    .await
+    {
+        Ok(Ok(mensaje)) => mensaje,
+        Ok(Err(message)) => error_json(&message),
+        Err(error) => error_json(&format!("No se pudo comparar el paso: {error}")),
+    }
+}
+
+fn con_historial(batch: &BatchEngine, ruta: &str, mensaje: String) -> String {
+    let mut value: Value = match serde_json::from_str(&mensaje) {
+        Ok(value) => value,
+        Err(_) => return mensaje,
+    };
+    if value.get("tipo").and_then(|item| item.as_str()) != Some("lienzo") {
+        return mensaje;
+    }
+    let pasos = batch
+        .list_snapshots(Path::new(ruta))
+        .into_iter()
+        .map(|info| {
+            json!({
+                "id": info.id,
+                "herramienta": info.tool,
+                "argumentos": info.args_summary,
+                "creado": info.created_at,
+            })
+        })
+        .collect::<Vec<_>>();
+    value["historial"] = json!(pasos);
+    value.to_string()
 }
 
 fn preparar_ruta(raw: &str) -> Result<String, String> {
@@ -326,6 +408,123 @@ fn lienzo_json(ruta: &str, capa: Option<&str>) -> Result<String, String> {
 
 fn error_json(mensaje: &str) -> String {
     json!({ "tipo": "error", "mensaje": mensaje }).to_string()
+}
+
+fn comparacion_json(
+    ruta: &str,
+    id: &str,
+    antes: Option<&[u8]>,
+    despues: Option<&[u8]>,
+) -> Result<String, String> {
+    let antes = decodificar_sprite(antes)?;
+    let despues = decodificar_sprite(despues)?;
+    if antes.is_none() && despues.is_none() {
+        return Err("Ese paso no tiene una imagen que comparar".to_string());
+    }
+    let ancho = medida_sprite(|sprite| sprite.width, antes.as_ref(), despues.as_ref());
+    let alto = medida_sprite(|sprite| sprite.height, antes.as_ref(), despues.as_ref());
+    let frames = antes
+        .as_ref()
+        .map(|sprite| sprite.frames.len())
+        .unwrap_or(0)
+        .max(
+            despues
+                .as_ref()
+                .map(|sprite| sprite.frames.len())
+                .unwrap_or(0),
+        );
+    // shortcut: antes, después y máscara comparten el tope del lienzo, comprimir si no caben.
+    let pixeles = (ancho as usize)
+        .checked_mul(alto as usize)
+        .and_then(|total| total.checked_mul(4))
+        .and_then(|total| total.checked_mul(frames))
+        .and_then(|total| total.checked_mul(3))
+        .ok_or_else(|| {
+            "La comparación supera el tamaño que el lienzo en vivo puede enviar".to_string()
+        })?;
+    if pixeles > MAX_RGBA_BYTES {
+        return Err(format!(
+            "La comparación supera los {MAX_RGBA_BYTES} bytes de RGBA que el lienzo en vivo puede enviar"
+        ));
+    }
+    let mut vista_antes = Vec::with_capacity(frames);
+    let mut vista_despues = Vec::with_capacity(frames);
+    let mut mascara = Vec::with_capacity(frames);
+    for frame in 1..=frames {
+        let crudo_antes = crudo_de_frame(antes.as_ref(), frame, ancho, alto)?;
+        let crudo_despues = crudo_de_frame(despues.as_ref(), frame, ancho, alto)?;
+        let crudo_mascara = mascara_de(&crudo_antes, &crudo_despues);
+        vista_antes.push(json!({ "numero": frame, "rgba": BASE64_STANDARD.encode(crudo_antes) }));
+        vista_despues
+            .push(json!({ "numero": frame, "rgba": BASE64_STANDARD.encode(crudo_despues) }));
+        mascara.push(json!({ "numero": frame, "rgba": BASE64_STANDARD.encode(crudo_mascara) }));
+    }
+    serde_json::to_string(&json!({
+        "tipo": "comparacion",
+        "id": id,
+        "ruta": ruta,
+        "ancho": ancho,
+        "alto": alto,
+        "antes": vista_antes,
+        "despues": vista_despues,
+        "mascara": mascara,
+    }))
+    .map_err(|error| format!("No se pudo serializar la comparación: {error}"))
+}
+
+fn decodificar_sprite(bytes: Option<&[u8]>) -> Result<Option<SpriteFile>, String> {
+    match bytes {
+        None => Ok(None),
+        Some(bytes) => SpriteFile::from_bytes(bytes)
+            .map(Some)
+            .map_err(|error| error.to_string()),
+    }
+}
+
+fn medida_sprite(
+    medida: impl Fn(&SpriteFile) -> u16,
+    antes: Option<&SpriteFile>,
+    despues: Option<&SpriteFile>,
+) -> u16 {
+    antes
+        .map(&medida)
+        .unwrap_or(0)
+        .max(despues.map(&medida).unwrap_or(0))
+}
+
+fn crudo_de_frame(
+    sprite: Option<&SpriteFile>,
+    frame: usize,
+    ancho: u16,
+    alto: u16,
+) -> Result<Vec<u8>, String> {
+    let ancho = usize::from(ancho);
+    let alto = usize::from(alto);
+    let mut raw = vec![0u8; ancho * alto * 4];
+    let Some(sprite) = sprite.filter(|sprite| frame > 0 && frame <= sprite.frames.len()) else {
+        return Ok(raw);
+    };
+    let canvas = sprite
+        .render_frame(frame, None)
+        .map_err(|error| error.to_string())?;
+    for y in 0..canvas.height {
+        for x in 0..canvas.width {
+            let pixel = canvas.pixels[(y * canvas.width + x) as usize].to_array();
+            let index = (y as usize * ancho + x as usize) * 4;
+            raw[index..index + 4].copy_from_slice(&pixel);
+        }
+    }
+    Ok(raw)
+}
+
+fn mascara_de(antes: &[u8], despues: &[u8]) -> Vec<u8> {
+    let mut raw = vec![0u8; antes.len()];
+    for index in (0..antes.len()).step_by(4) {
+        if antes[index..index + 4] != despues[index..index + 4] {
+            raw[index..index + 4].copy_from_slice(&MASCARA_RGBA);
+        }
+    }
+    raw
 }
 
 async fn bind_from(preferred: u16) -> Result<(TcpListener, u16), String> {
@@ -438,5 +637,45 @@ mod tests {
                 .contains(".aseprite")
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn la_mascara_marca_solo_el_pixel_que_cambio() {
+        let antes = sprite_plano([255, 0, 0, 255]);
+        let mut builder = SpriteBuilder::new(2, 2, ColorMode::Rgba);
+        let capa = builder.add_layer(LayerSpec::image("Capa"));
+        let frame = builder.add_frame(100);
+        let mut pixels = [255u8, 0, 0, 255].repeat(4);
+        pixels[..4].copy_from_slice(&[0, 0, 255, 255]);
+        builder.add_compressed_cel(frame, capa, 0, 0, 2, 2, 255, 0, &pixels);
+        let despues = builder.build();
+        let comparado: Value = serde_json::from_str(
+            &comparacion_json("hero.aseprite", "paso-1", Some(&antes), Some(&despues)).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            pixel(comparado["antes"][0]["rgba"].as_str().unwrap(), 0),
+            [255, 0, 0, 255]
+        );
+        assert_eq!(
+            pixel(comparado["despues"][0]["rgba"].as_str().unwrap(), 0),
+            [0, 0, 255, 255]
+        );
+        assert_eq!(
+            pixel(comparado["mascara"][0]["rgba"].as_str().unwrap(), 0),
+            MASCARA_RGBA
+        );
+        assert_eq!(
+            pixel(comparado["mascara"][0]["rgba"].as_str().unwrap(), 1),
+            [0, 0, 0, 0]
+        );
+    }
+
+    fn sprite_plano(color: [u8; 4]) -> Vec<u8> {
+        let mut builder = SpriteBuilder::new(2, 2, ColorMode::Rgba);
+        let capa = builder.add_layer(LayerSpec::image("Capa"));
+        let frame = builder.add_frame(100);
+        builder.add_compressed_cel(frame, capa, 0, 0, 2, 2, 255, 0, &color.repeat(4));
+        builder.build()
     }
 }

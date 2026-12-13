@@ -43,6 +43,15 @@ struct StoredSnapshot {
     prior: PriorBytes,
 }
 
+/// Dónde está la imagen posterior a un paso.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SnapshotAfter {
+    /// El paso siguiente guardó estos bytes. `None` si el archivo ya no estaba.
+    Saved(Option<Vec<u8>>),
+    /// Este es el paso más nuevo: el después es el archivo en disco.
+    CurrentFile,
+}
+
 /// Historial por archivo. Conserva como mucho `limit` pasos y descarta los más viejos.
 #[derive(Debug)]
 pub struct SnapshotStore {
@@ -111,6 +120,36 @@ impl SnapshotStore {
             .get(&key)
             .map(|queue| queue.iter().map(|item| item.info.clone()).collect())
             .unwrap_or_default()
+    }
+
+    /// Bytes previos al paso y, si hay un paso más nuevo, los bytes que ese
+    /// paso capturó justo después. Si este es el último, el después está en disco.
+    pub(crate) fn around(
+        &self,
+        path: &Path,
+        snapshot_id: &str,
+    ) -> Result<(Option<Vec<u8>>, SnapshotAfter), BatchError> {
+        let key = canonical_sprite_key(path);
+        let files = self.files.lock().unwrap_or_else(|err| err.into_inner());
+        let queue = files
+            .get(&key)
+            .ok_or_else(|| BatchError::SnapshotNotFound(snapshot_id.to_string()))?;
+        let index = queue
+            .iter()
+            .position(|item| item.info.id == snapshot_id)
+            .ok_or_else(|| BatchError::SnapshotNotFound(snapshot_id.to_string()))?;
+        let before = match &queue[index].prior {
+            PriorBytes::Absent => None,
+            PriorBytes::Present(bytes) => Some(bytes.clone()),
+        };
+        let after = match queue.get(index + 1) {
+            Some(next) => SnapshotAfter::Saved(match &next.prior {
+                PriorBytes::Absent => None,
+                PriorBytes::Present(bytes) => Some(bytes.clone()),
+            }),
+            None => SnapshotAfter::CurrentFile,
+        };
+        Ok((before, after))
     }
 
     /// Recupera la copia previa. El archivo ausente se representa con `None`.
@@ -256,5 +295,24 @@ mod tests {
             Some(b"ccc".to_vec())
         );
         assert!(SnapshotStore::new(0).record(&path, "x", "", None).is_none());
+    }
+
+    #[test]
+    fn el_despues_de_un_paso_es_el_antes_del_siguiente() {
+        let path = std::env::temp_dir().join("alrededor.aseprite");
+        let store = SnapshotStore::new(4);
+        let primero = store
+            .record(&path, "draw", "a", Some(b"antes".to_vec()))
+            .expect("primero");
+        let segundo = store
+            .record(&path, "fill", "b", Some(b"medio".to_vec()))
+            .expect("segundo");
+        let (antes, despues) = store.around(&path, &primero.id).expect("par");
+        assert_eq!(antes.as_deref(), Some(b"antes".as_slice()));
+        assert_eq!(despues, SnapshotAfter::Saved(Some(b"medio".to_vec())));
+        let (antes, despues) = store.around(&path, &segundo.id).expect("ultimo");
+        assert_eq!(antes.as_deref(), Some(b"medio".as_slice()));
+        assert_eq!(despues, SnapshotAfter::CurrentFile);
+        assert!(store.around(&path, "no-esta").is_err());
     }
 }

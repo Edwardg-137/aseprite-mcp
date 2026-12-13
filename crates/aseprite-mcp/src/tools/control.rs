@@ -154,7 +154,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "studio_control",
-        description = "Abre el Live Studio en 127.0.0.1 o consulta si ya está activo. action=open levanta el servidor en el puerto pedido (8420 por defecto) o en el siguiente libre, y devuelve la URL. La página muestra el lienzo del .aseprite. action=status dice si está activo, sin abrir nada. No lista ni restaura snapshots: para eso están list_snapshots y revert_snapshot. Si el puerto no se puede abrir, la sesión MCP sigue.",
+        description = "Abre el Live Studio en 127.0.0.1 o consulta si ya está activo. action=open levanta el servidor en el puerto pedido (8420 por defecto) o en el siguiente libre, y devuelve la URL. La página muestra el lienzo y, en cada paso, el antes, el después, la máscara y restaurar. action=status dice si está activo, sin abrir nada. No lista ni restaura snapshots: para eso están list_snapshots y revert_snapshot. Si el puerto no se puede abrir, la sesión MCP sigue.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,

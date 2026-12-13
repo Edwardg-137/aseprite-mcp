@@ -138,6 +138,8 @@ async fn el_estudio_cede_el_puerto_ocupado_y_el_websocket_recibe_la_mutacion() {
     assert!(pagina.contains("Cuadrícula"));
     assert!(pagina.contains("max=\"32\""));
     assert!(pagina.contains("Piel de cebolla"));
+    assert!(pagina.contains("Restaurar"));
+    assert!(pagina.contains("Máscara"));
 
     let mut socket = conectar_eventos(port).await;
 
@@ -333,6 +335,123 @@ async fn leer_tipo(stream: &mut TcpStream, tipo: &str) -> String {
     })
     .await
     .unwrap_or_else(|_| panic!("no llegó un mensaje {tipo}"))
+}
+
+#[tokio::test]
+async fn comparar_un_paso_marca_el_pixel_y_restaurar_devuelve_el_archivo() {
+    let port = puerto_libre().await;
+    let (server_io, client_io) = tokio::io::duplex(64 * 1024);
+    let server = AsepriteMcpServer::with_studio_port(port);
+    let server_task = tokio::spawn(async move {
+        let running = server.serve(server_io).await.expect("servidor");
+        let _ = running.waiting().await;
+    });
+    let client = TestMcpClient.serve(client_io).await.expect("cliente");
+    let opened = client
+        .call_tool(
+            CallToolRequestParams::new("studio_control")
+                .with_arguments(json!({ "action": "open" }).as_object().cloned().unwrap()),
+        )
+        .await
+        .expect("abrir estudio");
+    assert_ne!(opened.is_error, Some(true), "{}", text_of(&opened));
+    let body: Value = serde_json::from_str(&text_of(&opened)).unwrap();
+    let studio_port = body["puerto"].as_u64().unwrap() as u16;
+
+    let dir = std::env::temp_dir().join(format!(
+        "aseprite-mcp-historial-{}-{studio_port}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let origen = dir.join("nuevo.aseprite");
+    let destino = dir.join("hero.aseprite");
+    let rojo = sprite_plano([255, 0, 0, 255]);
+    std::fs::write(&destino, &rojo).unwrap();
+    std::fs::write(&origen, sprite_con_pixel_azul()).unwrap();
+
+    let mut socket = conectar_eventos(studio_port).await;
+    let copied = client
+        .call_tool(
+            CallToolRequestParams::new("copy_sprite").with_arguments(
+                json!({
+                    "filename": origen.to_string_lossy(),
+                    "output_filename": destino.to_string_lossy(),
+                    "overwrite": true
+                })
+                .as_object()
+                .cloned()
+                .unwrap(),
+            ),
+        )
+        .await
+        .expect("copiar");
+    assert_ne!(copied.is_error, Some(true), "{}", text_of(&copied));
+
+    let evento = tokio::time::timeout(Duration::from_secs(5), leer_texto(&mut socket))
+        .await
+        .expect("sin mutación");
+    let doc: Value = serde_json::from_str(&evento).expect(&evento);
+    let id = doc["snapshot_id"].as_str().expect("snapshot");
+    assert_eq!(doc["tool"], "copy_sprite");
+
+    enviar_texto(
+        &mut socket,
+        &json!({ "comparar": id, "ruta": destino.to_string_lossy() }).to_string(),
+    )
+    .await;
+    let comparado = leer_tipo(&mut socket, "comparacion").await;
+    let doc: Value = serde_json::from_str(&comparado).unwrap();
+    assert_eq!(pixel_de(&doc["antes"][0]["rgba"], 0), [255, 0, 0, 255]);
+    assert_eq!(pixel_de(&doc["despues"][0]["rgba"], 0), [0, 0, 255, 255]);
+    assert_eq!(pixel_de(&doc["mascara"][0]["rgba"], 0), [255, 0, 255, 255]);
+    assert_eq!(pixel_de(&doc["mascara"][0]["rgba"], 1), [0, 0, 0, 0]);
+
+    enviar_texto(
+        &mut socket,
+        &json!({ "restaurar": id, "ruta": destino.to_string_lossy() }).to_string(),
+    )
+    .await;
+    let restaurado = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let text = leer_texto(&mut socket).await;
+            if text.contains("\"tool\":\"revert_snapshot\"") {
+                return text;
+            }
+        }
+    })
+    .await
+    .expect("no llegó la restauración");
+    assert!(restaurado.contains("\"success\":true"), "{restaurado}");
+    assert_eq!(std::fs::read(&destino).unwrap(), rojo);
+
+    let _ = std::fs::remove_dir_all(&dir);
+    drop(socket);
+    let _ = client.cancel().await;
+    server_task.abort();
+}
+
+fn sprite_plano(color: [u8; 4]) -> Vec<u8> {
+    let mut builder = SpriteBuilder::new(2, 2, ColorMode::Rgba);
+    let capa = builder.add_layer(LayerSpec::image("Capa"));
+    let frame = builder.add_frame(100);
+    builder.add_compressed_cel(frame, capa, 0, 0, 2, 2, 255, 0, &color.repeat(4));
+    builder.build()
+}
+
+fn sprite_con_pixel_azul() -> Vec<u8> {
+    let mut builder = SpriteBuilder::new(2, 2, ColorMode::Rgba);
+    let capa = builder.add_layer(LayerSpec::image("Capa"));
+    let frame = builder.add_frame(100);
+    let mut pixels = [255u8, 0, 0, 255].repeat(4);
+    pixels[..4].copy_from_slice(&[0, 0, 255, 255]);
+    builder.add_compressed_cel(frame, capa, 0, 0, 2, 2, 255, 0, &pixels);
+    builder.build()
+}
+
+fn pixel_de(rgba: &Value, indice: usize) -> [u8; 4] {
+    let bytes = BASE64_STANDARD.decode(rgba.as_str().unwrap()).unwrap();
+    bytes[indice * 4..indice * 4 + 4].try_into().unwrap()
 }
 
 async fn leer_pagina(port: u16) -> String {
