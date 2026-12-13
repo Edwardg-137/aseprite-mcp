@@ -22,11 +22,23 @@ canvas { display: block; image-rendering: pixelated; }
 #historial div { display: flex; gap: 0.4rem; align-items: center; }
 #historial button.paso { text-align: left; flex: 1; }
 #comparacion { margin: 0.4rem 0; image-rendering: pixelated; background: #fff; }
+nav { display: flex; gap: 0.4rem; margin: 0.6rem 0; }
+#conocimiento { display: flex; gap: 1.25rem; align-items: flex-start; }
+#catalogo { display: flex; flex-direction: column; align-items: stretch; gap: 0.15rem; min-width: 12rem; }
+#catalogo button { text-align: left; }
+#guardar-forma { display: flex; flex-direction: column; gap: 0.35rem; flex: 1; max-width: 42rem; }
+#cuerpo { width: 100%; min-height: 16rem; font: 13px/1.45 ui-monospace, monospace; }
+#sugerencias { display: flex; flex-wrap: wrap; gap: 0.3rem; }
 </style>
 </head>
 <body>
 <h1>Live Studio</h1>
 <p id="estado">Conectando con el bus de mutaciones…</p>
+<nav>
+  <button type="button" id="tab-lienzo" aria-pressed="true">Lienzo</button>
+  <button type="button" id="tab-conocimiento">Knowledge</button>
+</nav>
+<div id="panel-lienzo">
 <form id="abrir-forma">
   <label>Archivo <input id="ruta" type="text" spellcheck="false" autocomplete="off"></label>
   <button type="submit">Abrir</button>
@@ -76,6 +88,29 @@ canvas { display: block; image-rendering: pixelated; }
 </div>
 <canvas id="comparacion" aria-label="Comparación del paso"></canvas>
 <div id="historial" aria-live="polite"></div>
+</div>
+<section id="panel-conocimiento" hidden>
+  <div id="conocimiento">
+    <div id="catalogo" aria-label="Documentos"></div>
+    <form id="guardar-forma">
+      <label>Tipo
+        <select id="k-clase">
+          <option value="skill">Skill</option>
+          <option value="proyecto">Proyecto</option>
+        </select>
+      </label>
+      <label>Nombre <input id="k-nombre" type="text" spellcheck="false" autocomplete="off"></label>
+      <label id="k-destino-fila">Destino <input id="k-destino" type="text" spellcheck="false" autocomplete="off" placeholder="vacío escribe project.md"></label>
+      <label>Título <input id="k-titulo" type="text" autocomplete="off"></label>
+      <label>Etiquetas <input id="k-etiquetas" type="text" autocomplete="off" placeholder="separadas por comas"></label>
+      <label>Skills enlazadas <input id="k-skills" type="text" autocomplete="off" placeholder="separadas por comas"></label>
+      <label>Referencias <input id="k-refs" type="text" autocomplete="off" placeholder="archivos que ya existen, separados por comas"></label>
+      <textarea id="cuerpo" aria-label="Markdown" spellcheck="false"></textarea>
+      <div id="sugerencias"></div>
+      <button type="submit">Guardar</button>
+    </form>
+  </div>
+</section>
 <script>
 const estado = document.getElementById("estado");
 const historial = document.getElementById("historial");
@@ -105,6 +140,7 @@ let indice = 0;
 let pasos = [];
 let comparacion = null;
 let modoComparacion = "despues";
+let catalogo = null;
 
 const socket = new WebSocket("ws://" + location.host + "/ws");
 socket.onopen = () => { estado.textContent = "Escuchando mutaciones."; };
@@ -123,6 +159,11 @@ socket.onmessage = (message) => {
   if (data.tipo === "comparacion") {
     try { aplicarComparacion(data); }
     catch { estado.textContent = "No se pudo dibujar la comparación."; }
+    return;
+  }
+  if (data.tipo === "conocimiento") {
+    try { aplicarConocimiento(data); }
+    catch { estado.textContent = "No se pudo mostrar el knowledge."; }
     return;
   }
   if (data.tipo === "error") { estado.textContent = data.mensaje || "Error"; return; }
@@ -150,6 +191,30 @@ etiquetaSel.addEventListener("change", () => {
   else redibujar();
 });
 reproducirBtn.addEventListener("click", () => { if (reproduciendo) parar(); else reproducir(); });
+document.getElementById("tab-lienzo").addEventListener("click", () => mostrarPanel("lienzo"));
+document.getElementById("tab-conocimiento").addEventListener("click", () => {
+  mostrarPanel("conocimiento");
+  if (!catalogo) enviar({ conocimiento: "listar" });
+});
+document.getElementById("k-clase").addEventListener("change", mostrarDestino);
+document.getElementById("guardar-forma").addEventListener("submit", (event) => {
+  event.preventDefault();
+  enviar({
+    conocimiento: "guardar",
+    clase: document.getElementById("k-clase").value,
+    nombre: document.getElementById("k-nombre").value.trim(),
+    destino: document.getElementById("k-destino").value.trim(),
+    titulo: document.getElementById("k-titulo").value.trim(),
+    etiquetas: document.getElementById("k-etiquetas").value.trim(),
+    skills: document.getElementById("k-skills").value.trim(),
+    refs: document.getElementById("k-refs").value.trim(),
+    cuerpo: document.getElementById("cuerpo").value
+  });
+});
+document.getElementById("cuerpo").addEventListener("input", sugerir);
+document.getElementById("cuerpo").addEventListener("keyup", sugerir);
+document.getElementById("cuerpo").addEventListener("click", sugerir);
+mostrarDestino();
 document.getElementById("ver-antes").addEventListener("click", () => elegirModo("antes"));
 document.getElementById("ver-despues").addEventListener("click", () => elegirModo("despues"));
 document.getElementById("ver-mascara").addEventListener("click", () => elegirModo("mascara"));
@@ -562,6 +627,133 @@ function dibujarComparacion() {
     return;
   }
   comparacionCtx.drawImage(frame, 0, 0, w, h);
+}
+
+function mostrarPanel(nombre) {
+  document.getElementById("panel-lienzo").hidden = nombre !== "lienzo";
+  document.getElementById("panel-conocimiento").hidden = nombre !== "conocimiento";
+  document.getElementById("tab-lienzo").setAttribute("aria-pressed", nombre === "lienzo" ? "true" : "false");
+  document.getElementById("tab-conocimiento").setAttribute("aria-pressed", nombre === "conocimiento" ? "true" : "false");
+}
+
+function mostrarDestino() {
+  document.getElementById("k-destino-fila").hidden = document.getElementById("k-clase").value !== "proyecto";
+}
+
+function aplicarConocimiento(data) {
+  if (data.accion === "lista") {
+    catalogo = data;
+    pintarCatalogo();
+    estado.textContent = "Knowledge en " + (data.raiz || "");
+    return;
+  }
+  if (data.accion === "documento") {
+    document.getElementById("k-clase").value = data.clase === "proyecto" ? "proyecto" : "skill";
+    document.getElementById("k-nombre").value = data.nombre || "";
+    document.getElementById("k-destino").value = data.destino || "";
+    document.getElementById("k-titulo").value = data.titulo || "";
+    document.getElementById("k-etiquetas").value = data.etiquetas || "";
+    document.getElementById("k-skills").value = data.skills || "";
+    document.getElementById("k-refs").value = data.refs || "";
+    document.getElementById("cuerpo").value = data.cuerpo || "";
+    mostrarDestino();
+    estado.textContent = data.titulo || data.nombre || "Documento";
+    return;
+  }
+  if (data.accion === "guardado") {
+    estado.textContent = data.mensaje || "Documento guardado";
+    catalogo = null;
+    enviar({ conocimiento: "listar" });
+  }
+}
+
+function pintarCatalogo() {
+  const caja = document.getElementById("catalogo");
+  caja.replaceChildren();
+  caja.append(tituloCatalogo("Skills"));
+  for (const skill of (catalogo && catalogo.skills) || []) {
+    caja.append(botonDoc(skill.titulo || skill.slug, () => enviar({
+      conocimiento: "leer", clase: "skill", nombre: skill.slug
+    })));
+  }
+  caja.append(botonDoc("Nueva skill", () => nuevoDocumento("skill")));
+  caja.append(tituloCatalogo("Proyectos"));
+  for (const proyecto of (catalogo && catalogo.proyectos) || []) {
+    caja.append(botonDoc(proyecto.titulo || proyecto.nombre, () => enviar({
+      conocimiento: "leer", clase: "proyecto", nombre: proyecto.nombre, destino: ""
+    })));
+    for (const guia of proyecto.guias || []) {
+      const boton = botonDoc(guia.titulo || guia.slug, () => enviar({
+        conocimiento: "leer", clase: "proyecto", nombre: proyecto.nombre, destino: guia.slug
+      }));
+      boton.style.paddingLeft = "1.2rem";
+      caja.append(boton);
+    }
+  }
+  caja.append(botonDoc("Nuevo proyecto", () => nuevoDocumento("proyecto")));
+}
+
+function tituloCatalogo(texto) {
+  const titulo = document.createElement("h2");
+  titulo.textContent = texto;
+  return titulo;
+}
+
+function botonDoc(texto, accion) {
+  const boton = document.createElement("button");
+  boton.type = "button";
+  boton.textContent = texto;
+  boton.addEventListener("click", accion);
+  return boton;
+}
+
+function nuevoDocumento(clase) {
+  document.getElementById("k-clase").value = clase;
+  document.getElementById("k-nombre").value = "";
+  document.getElementById("k-destino").value = "";
+  document.getElementById("k-titulo").value = "";
+  document.getElementById("k-etiquetas").value = "";
+  document.getElementById("k-skills").value = "";
+  document.getElementById("k-refs").value = "";
+  document.getElementById("cuerpo").value = "";
+  mostrarDestino();
+  document.getElementById("k-nombre").focus();
+}
+
+// shortcut: solo slugs de skills, ampliar a guías si el autocompletado se queda corto.
+function sugerir() {
+  const area = document.getElementById("cuerpo");
+  const caja = document.getElementById("sugerencias");
+  caja.replaceChildren();
+  const hasta = area.value.slice(0, area.selectionStart);
+  const match = hasta.match(/\[\[([^\]\n]*)$/);
+  if (!match) return;
+  const prefijo = match[1].toLowerCase();
+  const slugs = ((catalogo && catalogo.skills) || [])
+    .map((skill) => skill.slug)
+    .filter((slug) => slug.toLowerCase().includes(prefijo))
+    .slice(0, 8);
+  for (const slug of slugs) {
+    const boton = document.createElement("button");
+    boton.type = "button";
+    boton.textContent = slug;
+    boton.addEventListener("click", () => insertarSlug(slug, match[1].length));
+    caja.append(boton);
+  }
+}
+
+function insertarSlug(slug, escrito) {
+  const area = document.getElementById("cuerpo");
+  const inicio = area.selectionStart - escrito;
+  const antes = area.value.slice(0, inicio);
+  const despues = area.value.slice(area.selectionStart);
+  const cierre = despues.startsWith("]]") ? "" : "]]";
+  const puesto = slug + cierre;
+  area.value = antes + puesto + despues;
+  const cursor = (antes + puesto).length;
+  area.setSelectionRange(cursor, cursor);
+  area.focus();
+  sugerir();
 }
 </script>
 </body>

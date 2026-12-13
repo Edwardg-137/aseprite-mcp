@@ -63,7 +63,7 @@ Knowledge:
 Lua y snapshots:
 - `run_lua_script` es el último recurso. No guarda el sprite por su cuenta: si lo modificas, llama a `spr:saveAs(spr.filename)`. Una línea `ERROR:` se trata como fallo.
 - `list_snapshots` muestra el historial de un archivo, del paso más antiguo al más reciente. `revert_snapshot` restaura los bytes previos a ese paso. Si el archivo no existía, restaurar lo borra.
-- `studio_control` con action=open abre Live Studio en 127.0.0.1 (8420 o el siguiente puerto libre) y action=status dice si está activo y en qué URL. La página muestra el lienzo y el historial: antes, después, la máscara de píxeles cambiados y restaurar un paso. No lista ni restaura snapshots por esta herramienta. Si el puerto no se puede abrir, la sesión MCP sigue.
+- `studio_control` con action=open abre Live Studio en 127.0.0.1 (8420 o el siguiente puerto libre) y action=status dice si está activo y en qué URL. La página tiene el lienzo, el historial (antes, después, máscara y restaurar) y una pestaña Knowledge para leer y guardar skills y guías. No lista ni restaura snapshots por esta herramienta. Si el puerto no se puede abrir, la sesión MCP sigue.
 
 Flujo de inspección recomendado:
 - Usa `get_sprite_info` para conocer tamaño, capas, duraciones, tags, slices y bounding boxes (`include_bounds=true`).
@@ -110,6 +110,11 @@ impl AsepriteMcpServer {
         Self::assemble(None, port)
     }
 
+    /// Puerto del estudio y carpeta de knowledge, sin abrir el socket.
+    pub fn with_studio_port_and_knowledge(port: u16, root: impl Into<PathBuf>) -> Self {
+        Self::assemble(Some(root.into()), port)
+    }
+
     /// Abre Live Studio en el puerto fijado, o en el siguiente libre.
     pub async fn open_studio(&self) -> Result<StudioInfo, String> {
         self.studio.open().await
@@ -132,7 +137,7 @@ impl AsepriteMcpServer {
             + Self::knowledge_router()
             + Self::control_router();
         let batch = Arc::new(BatchEngine::session());
-        let studio = Studio::new(Arc::clone(&batch), studio_port);
+        let studio = Studio::new(Arc::clone(&batch), studio_port, knowledge_root.clone());
         Self {
             tool_router,
             batch,

@@ -4,11 +4,12 @@
 //! No escucha hasta que alguien lo abre.
 
 use std::net::Ipv4Addr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use aseprite_batch::{BatchEngine, MutationEvent, validate_sprite_path};
 use aseprite_format::SpriteFile;
+use aseprite_knowledge::{KnowledgeStore, SaveGuide, SaveSkill};
 use axum::Router;
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -54,7 +55,14 @@ impl StudioInfo {
 #[derive(Clone)]
 pub(crate) struct Studio {
     batch: Arc<BatchEngine>,
+    knowledge: Option<PathBuf>,
     slot: Arc<Mutex<Slot>>,
+}
+
+#[derive(Clone)]
+struct EstadoStudio {
+    batch: Arc<BatchEngine>,
+    knowledge: Option<PathBuf>,
 }
 
 struct Slot {
@@ -68,9 +76,10 @@ struct Running {
 }
 
 impl Studio {
-    pub(crate) fn new(batch: Arc<BatchEngine>, preferred: u16) -> Self {
+    pub(crate) fn new(batch: Arc<BatchEngine>, preferred: u16, knowledge: Option<PathBuf>) -> Self {
         Self {
             batch,
+            knowledge,
             slot: Arc::new(Mutex::new(Slot {
                 preferred,
                 running: None,
@@ -93,10 +102,13 @@ impl Studio {
         let (listener, port) = bind_from(slot.preferred).await?;
         let (shutdown, stopped) = oneshot::channel();
         let batch = Arc::clone(&self.batch);
+        let knowledge = self.knowledge.clone();
         tokio::spawn(async move {
-            let server = axum::serve(listener, router(batch)).with_graceful_shutdown(async move {
-                let _ = stopped.await;
-            });
+            let server = axum::serve(listener, router(batch, knowledge)).with_graceful_shutdown(
+                async move {
+                    let _ = stopped.await;
+                },
+            );
             if let Err(error) = server.await {
                 tracing::error!("Live Studio se detuvo: {error}");
             }
@@ -111,11 +123,11 @@ impl Studio {
     }
 }
 
-fn router(batch: Arc<BatchEngine>) -> Router {
+fn router(batch: Arc<BatchEngine>, knowledge: Option<PathBuf>) -> Router {
     Router::new()
         .route("/", get(pagina))
         .route("/ws", get(eventos))
-        .with_state(batch)
+        .with_state(EstadoStudio { batch, knowledge })
 }
 
 // axum exige un futuro aunque la página ya esté lista.
@@ -126,9 +138,11 @@ async fn pagina() -> Html<&'static str> {
 
 // axum exige un futuro; la mejora del socket ocurre al devolver la respuesta.
 #[allow(clippy::unused_async)]
-async fn eventos(ws: WebSocketUpgrade, State(batch): State<Arc<BatchEngine>>) -> Response {
-    let events = batch.subscribe();
-    ws.on_upgrade(move |socket| emitir(socket, events, batch))
+async fn eventos(ws: WebSocketUpgrade, State(estado): State<EstadoStudio>) -> Response {
+    let events = estado.batch.subscribe();
+    let batch = Arc::clone(&estado.batch);
+    let knowledge = estado.knowledge.clone();
+    ws.on_upgrade(move |socket| emitir(socket, events, batch, knowledge))
 }
 
 struct Vista {
@@ -145,6 +159,7 @@ async fn emitir(
     socket: WebSocket,
     mut events: broadcast::Receiver<MutationEvent>,
     batch: Arc<BatchEngine>,
+    knowledge: Option<PathBuf>,
 ) {
     let (mut writer, mut reader) = socket.split();
     let mut vista = Vista {
@@ -183,7 +198,8 @@ async fn emitir(
             Llegada::Evento(Err(broadcast::error::RecvError::Lagged(_))) => {}
             Llegada::Evento(Err(broadcast::error::RecvError::Closed)) => break,
             Llegada::Cliente(Some(Ok(Message::Text(text)))) => {
-                if let Some(mensaje) = orden_del_cliente(&text, &mut vista, &batch).await
+                if let Some(mensaje) =
+                    orden_del_cliente(&text, &mut vista, &batch, knowledge.as_deref()).await
                     && enviar_texto(&mut writer, &mensaje).await.is_err()
                 {
                     break;
@@ -209,8 +225,16 @@ async fn enviar_texto(
     writer.send(Message::Text(payload.to_string().into())).await
 }
 
-async fn orden_del_cliente(text: &str, vista: &mut Vista, batch: &BatchEngine) -> Option<String> {
+async fn orden_del_cliente(
+    text: &str,
+    vista: &mut Vista,
+    batch: &BatchEngine,
+    knowledge: Option<&Path>,
+) -> Option<String> {
     let value: Value = serde_json::from_str(text).ok()?;
+    if let Some(accion) = texto(&value, "conocimiento") {
+        return Some(conocimiento(knowledge, accion, &value).await);
+    }
     if let Some(id) = texto(&value, "restaurar") {
         return restaurar(batch, texto(&value, "ruta").unwrap_or(""), id).await;
     }
@@ -258,6 +282,166 @@ async fn lienzo_para(ruta: &str, capa: Option<&str>) -> Result<String, String> {
 
 fn texto<'a>(value: &'a Value, clave: &str) -> Option<&'a str> {
     value.get(clave).and_then(|item| item.as_str())
+}
+
+async fn conocimiento(root: Option<&Path>, accion: &str, value: &Value) -> String {
+    let root = root.map(Path::to_path_buf);
+    let accion = accion.to_string();
+    let clase = texto(value, "clase").unwrap_or("").to_string();
+    let nombre = texto(value, "nombre").unwrap_or("").to_string();
+    let destino = texto(value, "destino").unwrap_or("").to_string();
+    let titulo = texto(value, "titulo").unwrap_or("").to_string();
+    let etiquetas = texto(value, "etiquetas").unwrap_or("").to_string();
+    let skills = texto(value, "skills").unwrap_or("").to_string();
+    let refs = texto(value, "refs").unwrap_or("").to_string();
+    let cuerpo = texto(value, "cuerpo").unwrap_or("").to_string();
+    match tokio::task::spawn_blocking(move || {
+        let store = abrir_conocimiento(root.as_deref())?;
+        match accion.as_str() {
+            "listar" => listar_conocimiento(&store),
+            "leer" => leer_conocimiento(&store, &clase, &nombre, &destino),
+            "guardar" => guardar_conocimiento(
+                &store,
+                &Edicion {
+                    clase: &clase,
+                    nombre: &nombre,
+                    destino: &destino,
+                    titulo: &titulo,
+                    etiquetas: &etiquetas,
+                    skills: &skills,
+                    refs: &refs,
+                    cuerpo: &cuerpo,
+                },
+            ),
+            _ => Err("conocimiento admite listar, leer o guardar".to_string()),
+        }
+    })
+    .await
+    {
+        Ok(Ok(mensaje)) => mensaje,
+        Ok(Err(message)) => error_json(&message),
+        Err(error) => error_json(&format!("No se pudo usar knowledge: {error}")),
+    }
+}
+
+fn abrir_conocimiento(root: Option<&Path>) -> Result<KnowledgeStore, String> {
+    match root {
+        Some(root) => KnowledgeStore::new(root).map_err(|error| error.to_string()),
+        None => KnowledgeStore::from_env().map_err(|error| error.to_string()),
+    }
+}
+
+fn listar_conocimiento(store: &KnowledgeStore) -> Result<String, String> {
+    let skills = store.list_skills().map_err(|error| error.to_string())?;
+    let proyectos = store
+        .matching_projects("", "", "")
+        .map_err(|error| error.to_string())?;
+    serde_json::to_string(&json!({
+        "tipo": "conocimiento",
+        "accion": "lista",
+        "raiz": store.root().display().to_string(),
+        "skills": skills.iter().map(|doc| json!({
+            "slug": doc.slug,
+            "titulo": doc.title,
+        })).collect::<Vec<_>>(),
+        "proyectos": proyectos.iter().map(|project| json!({
+            "nombre": project.name,
+            "titulo": project.title,
+            "guias": project.guides.iter().map(|guide| json!({
+                "slug": guide.slug,
+                "titulo": guide.title,
+            })).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+    }))
+    .map_err(|error| format!("No se pudo serializar el knowledge: {error}"))
+}
+
+fn leer_conocimiento(
+    store: &KnowledgeStore,
+    clase: &str,
+    nombre: &str,
+    destino: &str,
+) -> Result<String, String> {
+    let reading = match clase {
+        "skill" => store
+            .read_skill(nombre, false, 0)
+            .map_err(|error| error.to_string())?,
+        "proyecto" => store
+            .read_project(nombre, destino, false, 0)
+            .map_err(|error| error.to_string())?,
+        _ => return Err("clase admite skill o proyecto".to_string()),
+    };
+    let Some(doc) = reading
+        .documents
+        .iter()
+        .find(|item| item.depth == 0)
+        .map(|item| &item.doc)
+    else {
+        return Err("Ese documento no tiene texto".to_string());
+    };
+    serde_json::to_string(&json!({
+        "tipo": "conocimiento",
+        "accion": "documento",
+        "clase": clase,
+        "nombre": nombre,
+        "destino": destino,
+        "titulo": doc.title,
+        "etiquetas": doc.tags.join(", "),
+        "skills": doc.linked_skills.join(", "),
+        "refs": doc.refs.join(", "),
+        "cuerpo": doc.body,
+    }))
+    .map_err(|error| format!("No se pudo serializar el documento: {error}"))
+}
+
+struct Edicion<'a> {
+    clase: &'a str,
+    nombre: &'a str,
+    destino: &'a str,
+    titulo: &'a str,
+    etiquetas: &'a str,
+    skills: &'a str,
+    refs: &'a str,
+    cuerpo: &'a str,
+}
+
+fn guardar_conocimiento(store: &KnowledgeStore, edicion: &Edicion<'_>) -> Result<String, String> {
+    let saved = match edicion.clase {
+        "skill" => store
+            .save_skill(SaveSkill {
+                name: edicion.nombre,
+                content: edicion.cuerpo,
+                title: edicion.titulo,
+                tags: edicion.etiquetas,
+                linked_skills: edicion.skills,
+                attach_references: edicion.refs,
+                copy_references: false,
+                overwrite: true,
+            })
+            .map_err(|error| error.to_string())?,
+        "proyecto" => store
+            .save_project_guide(SaveGuide {
+                project: edicion.nombre,
+                target: edicion.destino,
+                content: edicion.cuerpo,
+                title: edicion.titulo,
+                tags: edicion.etiquetas,
+                linked_skills: edicion.skills,
+                attach_references: edicion.refs,
+                copy_references: false,
+                overwrite: true,
+                is_entity_folder: false,
+            })
+            .map_err(|error| error.to_string())?,
+        _ => return Err("clase admite skill o proyecto".to_string()),
+    };
+    serde_json::to_string(&json!({
+        "tipo": "conocimiento",
+        "accion": "guardado",
+        "slug": saved.slug,
+        "mensaje": "Documento guardado",
+    }))
+    .map_err(|error| format!("No se pudo serializar el guardado: {error}"))
 }
 
 async fn restaurar(batch: &BatchEngine, ruta: &str, id: &str) -> Option<String> {

@@ -140,6 +140,8 @@ async fn el_estudio_cede_el_puerto_ocupado_y_el_websocket_recibe_la_mutacion() {
     assert!(pagina.contains("Piel de cebolla"));
     assert!(pagina.contains("Restaurar"));
     assert!(pagina.contains("Máscara"));
+    assert!(pagina.contains("Knowledge"));
+    assert!(pagina.contains("id=\"cuerpo\""));
 
     let mut socket = conectar_eventos(port).await;
 
@@ -429,6 +431,86 @@ async fn comparar_un_paso_marca_el_pixel_y_restaurar_devuelve_el_archivo() {
     drop(socket);
     let _ = client.cancel().await;
     server_task.abort();
+}
+
+#[tokio::test]
+async fn el_editor_lista_una_skill_y_guarda_el_markdown_sin_frontmatter_a_mano() {
+    let port = puerto_libre().await;
+    let root = std::env::temp_dir().join(format!(
+        "aseprite-mcp-knowledge-ui-{}-{port}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    let (server_io, client_io) = tokio::io::duplex(64 * 1024);
+    let server = AsepriteMcpServer::with_studio_port_and_knowledge(port, &root);
+    let server_task = tokio::spawn(async move {
+        let running = server.serve(server_io).await.expect("servidor");
+        let _ = running.waiting().await;
+    });
+    let client = TestMcpClient.serve(client_io).await.expect("cliente");
+    let opened = client
+        .call_tool(
+            CallToolRequestParams::new("studio_control")
+                .with_arguments(json!({ "action": "open" }).as_object().cloned().unwrap()),
+        )
+        .await
+        .expect("abrir estudio");
+    assert_ne!(opened.is_error, Some(true), "{}", text_of(&opened));
+    let body: Value = serde_json::from_str(&text_of(&opened)).unwrap();
+    let studio_port = body["puerto"].as_u64().unwrap() as u16;
+    let mut socket = conectar_eventos(studio_port).await;
+
+    enviar_texto(&mut socket, r#"{"conocimiento":"listar"}"#).await;
+    let lista = leer_tipo(&mut socket, "conocimiento").await;
+    let doc: Value = serde_json::from_str(&lista).unwrap();
+    assert_eq!(doc["accion"], "lista");
+    assert!(
+        doc["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|skill| skill["slug"] == "character"),
+        "{lista}"
+    );
+
+    enviar_texto(
+        &mut socket,
+        r#"{"conocimiento":"leer","clase":"skill","nombre":"character"}"#,
+    )
+    .await;
+    let leido = leer_tipo(&mut socket, "conocimiento").await;
+    let doc: Value = serde_json::from_str(&leido).unwrap();
+    assert_eq!(doc["accion"], "documento");
+    assert_eq!(doc["titulo"], "Animación de personajes");
+    assert!(doc["cuerpo"].as_str().unwrap().contains("poses clave"));
+    assert!(doc["skills"].as_str().unwrap().contains("idle"));
+
+    enviar_texto(
+        &mut socket,
+        r#"{"conocimiento":"guardar","clase":"skill","nombre":"nota","titulo":"Nota de estudio","etiquetas":"prueba","skills":"character","refs":"","cuerpo":"Hola [[character]]"}"#,
+    )
+    .await;
+    let guardado = leer_tipo(&mut socket, "conocimiento").await;
+    let doc: Value = serde_json::from_str(&guardado).unwrap();
+    assert_eq!(doc["accion"], "guardado");
+    assert_eq!(doc["slug"], "nota");
+    let archivo = std::fs::read_to_string(root.join("skills").join("nota.md")).unwrap();
+    assert!(archivo.contains("title: \"Nota de estudio\""), "{archivo}");
+    assert!(archivo.contains("skills: [character]"), "{archivo}");
+    assert!(archivo.contains("Hola [[character]]"), "{archivo}");
+
+    enviar_texto(
+        &mut socket,
+        r#"{"conocimiento":"leer","clase":"skill","nombre":"../nota"}"#,
+    )
+    .await;
+    let error = leer_tipo(&mut socket, "error").await;
+    assert!(error.contains(".."), "{error}");
+
+    drop(socket);
+    let _ = client.cancel().await;
+    server_task.abort();
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn sprite_plano(color: [u8; 4]) -> Vec<u8> {
