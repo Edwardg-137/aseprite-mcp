@@ -7,13 +7,41 @@ use crate::error::{KnowledgeError, Result, io_error};
 /// Resuelve la carpeta de knowledge.
 ///
 /// `ASEPRITE_KNOWLEDGE_DIR` gana. Si falta o está vacía, se usa
-/// `~/.aseprite-mcp/knowledge`. No crea la carpeta.
+/// `.aseprite-mcp/knowledge` del repositorio git que contiene el directorio
+/// actual, y si ese no existe, `~/.aseprite-mcp/knowledge`. No crea la carpeta.
 pub fn resolve_root(env_value: Option<&str>) -> Result<PathBuf> {
     let raw = env_value.unwrap_or("").trim();
-    if raw.is_empty() {
-        return Ok(home_dir()?.join(".aseprite-mcp").join("knowledge"));
+    if !raw.is_empty() {
+        return absolutize(expand_tilde(raw)?);
     }
-    absolutize(expand_tilde(raw)?)
+    let start = std::env::current_dir().map_err(|source| {
+        KnowledgeError::message(format!(
+            "No se pudo resolver el directorio actual: {source}"
+        ))
+    })?;
+    resolve_unspecified(&start)
+}
+
+fn resolve_unspecified(start: &Path) -> Result<PathBuf> {
+    // shortcut: la carpeta del repo sustituye a la de casa, mezclarlas si una skill personal tiene que verse junto a la del proyecto.
+    if let Some(project) = project_knowledge(start) {
+        return Ok(project);
+    }
+    Ok(home_dir()?.join(".aseprite-mcp").join("knowledge"))
+}
+
+/// Carpeta del repositorio más cercano. Se detiene en su `.git`: un repo anidado sin esa carpeta no hereda la del padre.
+fn project_knowledge(start: &Path) -> Option<PathBuf> {
+    let mut current = start.to_path_buf();
+    loop {
+        if current.join(".git").exists() {
+            let knowledge = current.join(".aseprite-mcp").join("knowledge");
+            return knowledge.is_dir().then_some(knowledge);
+        }
+        if !current.pop() {
+            return None;
+        }
+    }
 }
 
 /// Junta `rel` dentro de `base`.
@@ -287,6 +315,43 @@ mod tests {
                 .join("juego")
                 .join("project.md")
         );
+    }
+
+    #[test]
+    fn la_carpeta_del_repositorio_sustituye_a_la_de_casa_y_el_entorno_la_gana() {
+        let scratch =
+            std::env::temp_dir().join(format!("aseprite-mcp-raiz-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        let repo = scratch.join("repo");
+        let knowledge = repo.join(".aseprite-mcp").join("knowledge");
+        std::fs::create_dir_all(repo.join("nested")).unwrap();
+        std::fs::create_dir_all(&knowledge).unwrap();
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+
+        assert_eq!(
+            resolve_unspecified(&repo.join("nested")).unwrap(),
+            knowledge
+        );
+
+        let explicita = scratch.join("otra");
+        assert_eq!(
+            resolve_root(Some(explicita.to_str().unwrap())).unwrap(),
+            explicita
+        );
+
+        let interno = repo.join("interno");
+        std::fs::create_dir_all(interno.join("src")).unwrap();
+        std::fs::write(interno.join(".git"), "gitdir: ../.git").unwrap();
+        let casa = home_dir().unwrap().join(".aseprite-mcp").join("knowledge");
+        assert_eq!(resolve_unspecified(&interno.join("src")).unwrap(), casa);
+
+        let falso = scratch.join("falso");
+        std::fs::create_dir_all(falso.join(".git")).unwrap();
+        std::fs::create_dir_all(falso.join(".aseprite-mcp")).unwrap();
+        std::fs::write(falso.join(".aseprite-mcp").join("knowledge"), b"x").unwrap();
+        assert_eq!(resolve_unspecified(&falso).unwrap(), casa);
+
+        let _ = std::fs::remove_dir_all(&scratch);
     }
 
     #[test]

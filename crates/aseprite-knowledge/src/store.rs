@@ -86,7 +86,7 @@ impl KnowledgeStore {
         Ok(Self { root: resolved })
     }
 
-    /// Lee `ASEPRITE_KNOWLEDGE_DIR` o, si falta, `~/.aseprite-mcp/knowledge`.
+    /// Lee `ASEPRITE_KNOWLEDGE_DIR`, si no la carpeta del repositorio git, y si no `~/.aseprite-mcp/knowledge`.
     pub fn from_env() -> Result<Self> {
         let value = std::env::var("ASEPRITE_KNOWLEDGE_DIR").ok();
         let root = resolve_root(value.as_deref())?;

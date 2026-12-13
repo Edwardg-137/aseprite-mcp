@@ -3,7 +3,8 @@
 //! de la carpeta con `notify`.
 //!
 //! Los documentos viven en `ASEPRITE_KNOWLEDGE_DIR` o, si no está definida, en
-//! `~/.aseprite-mcp/knowledge`. El layout es `skills/<nombre>.md` y
+//! `.aseprite-mcp/knowledge` del repositorio git del directorio actual, y si
+//! ese no existe en `~/.aseprite-mcp/knowledge`. El layout es `skills/<nombre>.md` y
 //! `projects/<proyecto>/project.md`, con briefs, guías y una carpeta `refs/`
 //! opcional. `.aseprite`, `.png` y `.gif` se inspeccionan en Rust. El vídeo
 //! usa `ffmpeg` del sistema si `FFMPEG_PATH` o el `PATH` lo encuentran.
