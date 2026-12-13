@@ -172,6 +172,139 @@ fn el_grafo_une_la_skill_con_la_guia_y_marca_el_enlace_roto() {
 }
 
 #[test]
+fn soltar_bytes_escribe_refs_junto_al_md_y_no_pisa() {
+    let scratch = Scratch::new("soltar");
+    let relativa = scratch
+        .store
+        .deposit_skill_reference("nota", "punto.png", b"png-original")
+        .unwrap();
+    assert_eq!(relativa, "refs/punto.png");
+    let archivo = scratch.path.join("skills").join("refs").join("punto.png");
+    assert_eq!(std::fs::read(&archivo).unwrap(), b"png-original");
+    assert!(
+        !scratch
+            .path
+            .join("skills")
+            .join("nota")
+            .join("refs")
+            .exists()
+    );
+    assert!(!scratch.path.join("skills").join("nota.md").exists());
+
+    let repetido = scratch
+        .store
+        .deposit_skill_reference("nota", "punto.png", b"otro")
+        .unwrap_err();
+    assert!(
+        repetido.to_string().contains("No se sustituye"),
+        "{repetido}"
+    );
+    assert_eq!(std::fs::read(&archivo).unwrap(), b"png-original");
+
+    for nombre in ["..", "a/../b.png", "   ", "notas.txt"] {
+        let error = scratch
+            .store
+            .deposit_skill_reference("nota", nombre, b"no")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("..")
+                || error.contains("vacío")
+                || error.contains("no es un archivo de referencia"),
+            "{nombre}: {error}"
+        );
+    }
+    assert_eq!(std::fs::read(&archivo).unwrap(), b"png-original");
+
+    let anidada = scratch
+        .store
+        .deposit_skill_reference("equipo/nota", "punto.png", b"anidada")
+        .unwrap();
+    assert_eq!(anidada, "refs/punto.png");
+    assert_eq!(
+        std::fs::read(
+            scratch
+                .path
+                .join("skills")
+                .join("equipo")
+                .join("refs")
+                .join("punto.png")
+        )
+        .unwrap(),
+        b"anidada"
+    );
+    assert!(
+        !scratch
+            .path
+            .join("skills")
+            .join("equipo")
+            .join("nota.md")
+            .exists()
+    );
+
+    let guia = scratch
+        .store
+        .deposit_guide_reference("demo", "", "clip.png", b"clip")
+        .unwrap();
+    assert_eq!(guia, "refs/clip.png");
+    assert_eq!(
+        std::fs::read(
+            scratch
+                .path
+                .join("projects")
+                .join("demo")
+                .join("refs")
+                .join("clip.png")
+        )
+        .unwrap(),
+        b"clip"
+    );
+    assert!(
+        !scratch
+            .path
+            .join("projects")
+            .join("demo")
+            .join("project.md")
+            .exists()
+    );
+
+    scratch
+        .store
+        .save_skill(SaveSkill {
+            name: "nota",
+            content: "Cuerpo intacto",
+            title: "Nota",
+            tags: "",
+            linked_skills: "",
+            attach_references: "refs/punto.png",
+            copy_references: false,
+            overwrite: true,
+        })
+        .unwrap();
+    let markdown = std::fs::read_to_string(scratch.path.join("skills").join("nota.md")).unwrap();
+    assert!(markdown.contains("refs: [refs/punto.png]"), "{markdown}");
+    assert!(markdown.contains("Cuerpo intacto"), "{markdown}");
+    assert_eq!(std::fs::read(&archivo).unwrap(), b"png-original");
+
+    let falta = scratch
+        .store
+        .save_skill(SaveSkill {
+            name: "nota",
+            content: "Cuerpo intacto",
+            title: "Nota",
+            tags: "",
+            linked_skills: "",
+            attach_references: "refs/no-esta.png",
+            copy_references: false,
+            overwrite: true,
+        })
+        .unwrap_err();
+    assert!(falta.to_string().contains("no-esta.png"), "{falta}");
+    let markdown = std::fs::read_to_string(scratch.path.join("skills").join("nota.md")).unwrap();
+    assert!(markdown.contains("Cuerpo intacto"), "{markdown}");
+}
+
+#[test]
 fn la_red_resuelve_wikilinks_corta_ciclos_y_filtra() {
     let scratch = Scratch::new("red");
     scratch

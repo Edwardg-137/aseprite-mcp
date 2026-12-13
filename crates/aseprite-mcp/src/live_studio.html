@@ -97,7 +97,7 @@ nav { display: flex; gap: 0.4rem; margin: 0.6rem 0; }
   <p id="rotos"></p>
   <div id="conocimiento">
     <div id="catalogo" aria-label="Documentos"></div>
-    <form id="guardar-forma">
+    <form id="guardar-forma" data-soltar="referencia">
       <label>Tipo
         <select id="k-clase">
           <option value="skill">Skill</option>
@@ -109,7 +109,7 @@ nav { display: flex; gap: 0.4rem; margin: 0.6rem 0; }
       <label>Título <input id="k-titulo" type="text" autocomplete="off"></label>
       <label>Etiquetas <input id="k-etiquetas" type="text" autocomplete="off" placeholder="separadas por comas"></label>
       <label>Skills enlazadas <input id="k-skills" type="text" autocomplete="off" placeholder="separadas por comas"></label>
-      <label>Referencias <input id="k-refs" type="text" autocomplete="off" placeholder="archivos que ya existen, separados por comas"></label>
+      <label>Referencias <input id="k-refs" type="text" autocomplete="off" placeholder="suelta un archivo, o rutas que ya existen separadas por comas"></label>
       <textarea id="cuerpo" aria-label="Markdown" spellcheck="false"></textarea>
       <div id="sugerencias"></div>
       <button type="submit">Guardar</button>
@@ -218,6 +218,16 @@ document.getElementById("guardar-forma").addEventListener("submit", (event) => {
     cuerpo: document.getElementById("cuerpo").value
   });
 });
+document.getElementById("guardar-forma").addEventListener("dragover", (event) => event.preventDefault());
+document.getElementById("guardar-forma").addEventListener("drop", (event) => {
+  event.preventDefault();
+  const archivo = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+  if (!archivo) {
+    estado.textContent = "Suelta un archivo de referencia";
+    return;
+  }
+  soltarReferencia(archivo);
+});
 document.getElementById("cuerpo").addEventListener("input", sugerir);
 document.getElementById("cuerpo").addEventListener("keyup", sugerir);
 document.getElementById("cuerpo").addEventListener("click", sugerir);
@@ -232,6 +242,48 @@ function enviar(orden) {
     return;
   }
   socket.send(JSON.stringify(orden));
+}
+
+function soltarReferencia(archivo) {
+  const nombre = document.getElementById("k-nombre").value.trim();
+  const clase = document.getElementById("k-clase").value;
+  if (!nombre || (clase !== "skill" && clase !== "proyecto")) {
+    estado.textContent = "Abre una skill o un proyecto antes de soltar una referencia";
+    return;
+  }
+  const archivoNombre = (archivo && archivo.name ? archivo.name : "").trim();
+  if (!archivoNombre) {
+    estado.textContent = "El nombre del archivo no puede estar vacío";
+    return;
+  }
+  const params = new URLSearchParams({
+    clase: clase,
+    nombre: nombre,
+    destino: document.getElementById("k-destino").value.trim(),
+    archivo: archivoNombre
+  });
+  fetch("/referencia?" + params.toString(), { method: "POST", body: archivo })
+    .then((respuesta) => respuesta.json())
+    .then((data) => {
+      if (data.tipo === "error") {
+        estado.textContent = data.mensaje || "Error";
+        return;
+      }
+      if (data.refs) {
+        anotarRef(data.refs);
+        estado.textContent = "Referencia en " + data.refs;
+      }
+    })
+    .catch(() => {
+      estado.textContent = "No se pudo soltar la referencia.";
+    });
+}
+
+function anotarRef(ruta) {
+  const campo = document.getElementById("k-refs");
+  const partes = campo.value.split(",").map((item) => item.trim()).filter(Boolean);
+  if (!partes.includes(ruta)) partes.push(ruta);
+  campo.value = partes.join(", ");
 }
 
 function cambiarZoom(delta) {

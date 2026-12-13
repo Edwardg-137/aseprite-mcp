@@ -143,6 +143,7 @@ async fn el_estudio_cede_el_puerto_ocupado_y_el_websocket_recibe_la_mutacion() {
     assert!(pagina.contains("Knowledge"));
     assert!(pagina.contains("id=\"cuerpo\""));
     assert!(pagina.contains("id=\"grafo\""));
+    assert!(pagina.contains("data-soltar=\"referencia\""));
 
     let mut socket = conectar_eventos(port).await;
 
@@ -527,6 +528,102 @@ async fn el_editor_lista_una_skill_y_guarda_el_markdown_sin_frontmatter_a_mano()
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[tokio::test]
+async fn soltar_un_png_en_la_skill_escribe_refs_y_el_socket_sigue() {
+    let port = puerto_libre().await;
+    let root =
+        std::env::temp_dir().join(format!("aseprite-mcp-soltar-{}-{port}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (server_io, client_io) = tokio::io::duplex(64 * 1024);
+    let server = AsepriteMcpServer::with_studio_port_and_knowledge(port, &root);
+    let server_task = tokio::spawn(async move {
+        let running = server.serve(server_io).await.expect("servidor");
+        let _ = running.waiting().await;
+    });
+    let client = TestMcpClient.serve(client_io).await.expect("cliente");
+    let opened = client
+        .call_tool(
+            CallToolRequestParams::new("studio_control")
+                .with_arguments(json!({ "action": "open" }).as_object().cloned().unwrap()),
+        )
+        .await
+        .expect("abrir estudio");
+    assert_ne!(opened.is_error, Some(true), "{}", text_of(&opened));
+    let body: Value = serde_json::from_str(&text_of(&opened)).unwrap();
+    let studio_port = body["puerto"].as_u64().unwrap() as u16;
+    let pagina = leer_pagina(studio_port).await;
+    assert!(pagina.contains("Live Studio"));
+    assert!(pagina.contains("/ws"));
+    assert!(pagina.contains("Cuadrícula"));
+    assert!(pagina.contains("max=\"32\""));
+    assert!(pagina.contains("Piel de cebolla"));
+    assert!(pagina.contains("Restaurar"));
+    assert!(pagina.contains("Máscara"));
+    assert!(pagina.contains("Knowledge"));
+    assert!(pagina.contains("id=\"cuerpo\""));
+    assert!(pagina.contains("id=\"grafo\""));
+    assert!(pagina.contains("data-soltar=\"referencia\""));
+
+    let mut socket = conectar_eventos(studio_port).await;
+    let png = b"\x89PNG\r\n\x1a\npunto";
+    let puesto = post_referencia(
+        studio_port,
+        "clase=skill&nombre=nota&destino=&archivo=punto.png",
+        png,
+    )
+    .await;
+    let doc: Value = serde_json::from_str(cuerpo_http(&puesto).trim()).unwrap_or_else(|_| {
+        panic!("respuesta inesperada: {puesto}");
+    });
+    assert_eq!(doc["tipo"], "conocimiento");
+    assert_eq!(doc["refs"], "refs/punto.png");
+    let archivo = root.join("skills").join("refs").join("punto.png");
+    assert_eq!(std::fs::read(&archivo).unwrap(), png);
+    assert!(!root.join("skills").join("nota").join("refs").exists());
+    assert!(!root.join("skills").join("nota.md").exists());
+
+    let repetido = post_referencia(
+        studio_port,
+        "clase=skill&nombre=nota&destino=&archivo=punto.png",
+        b"otro",
+    )
+    .await;
+    let error: Value = serde_json::from_str(cuerpo_http(&repetido).trim()).unwrap();
+    assert_eq!(error["tipo"], "error", "{repetido}");
+    assert!(
+        error["mensaje"]
+            .as_str()
+            .unwrap()
+            .contains("No se sustituye"),
+        "{repetido}"
+    );
+    assert_eq!(std::fs::read(&archivo).unwrap(), png);
+
+    for (query, motivo) in [
+        ("clase=skill&nombre=nota&archivo=..", ".."),
+        ("clase=skill&nombre=nota&archivo=notas.txt", "notas.txt"),
+        ("clase=skill&nombre=nota&archivo=%20", "vacío"),
+    ] {
+        let respuesta = post_referencia(studio_port, query, b"no").await;
+        let error: Value = serde_json::from_str(cuerpo_http(&respuesta).trim()).unwrap();
+        assert_eq!(error["tipo"], "error", "{respuesta}");
+        assert!(
+            error["mensaje"].as_str().unwrap().contains(motivo),
+            "{respuesta}"
+        );
+    }
+    assert_eq!(std::fs::read(&archivo).unwrap(), png);
+
+    enviar_texto(&mut socket, r#"{"conocimiento":"listar"}"#).await;
+    let lista = leer_tipo(&mut socket, "conocimiento").await;
+    assert!(lista.contains("\"accion\":\"lista\""), "{lista}");
+
+    drop(socket);
+    let _ = client.cancel().await;
+    server_task.abort();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 fn sprite_plano(color: [u8; 4]) -> Vec<u8> {
     let mut builder = SpriteBuilder::new(2, 2, ColorMode::Rgba);
     let capa = builder.add_layer(LayerSpec::image("Capa"));
@@ -548,6 +645,31 @@ fn sprite_con_pixel_azul() -> Vec<u8> {
 fn pixel_de(rgba: &Value, indice: usize) -> [u8; 4] {
     let bytes = BASE64_STANDARD.decode(rgba.as_str().unwrap()).unwrap();
     bytes[indice * 4..indice * 4 + 4].try_into().unwrap()
+}
+
+async fn post_referencia(port: u16, query: &str, body: &[u8]) -> String {
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+        .await
+        .expect("conectar");
+    let request = format!(
+        "POST /referencia?{query} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .expect("cabecera");
+    stream.write_all(body).await.expect("cuerpo");
+    stream.flush().await.expect("vaciar");
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).await.expect("leer");
+    String::from_utf8(raw).expect("utf-8")
+}
+
+fn cuerpo_http(raw: &str) -> &str {
+    raw.split_once("\r\n\r\n")
+        .map(|(_, body)| body)
+        .unwrap_or(raw)
 }
 
 async fn leer_pagina(port: u16) -> String {

@@ -64,6 +64,14 @@ struct PendingReading {
     folder_media: Vec<PathBuf>,
 }
 
+struct GuideSpot {
+    project_name: String,
+    proj_dir: PathBuf,
+    target: PathBuf,
+    doc_dir: PathBuf,
+    default_title: String,
+}
+
 impl KnowledgeStore {
     /// Usa `root` como carpeta de knowledge. No la crea todavía.
     pub fn new(root: impl Into<PathBuf>) -> Result<Self> {
@@ -460,26 +468,15 @@ impl KnowledgeStore {
     /// Crea o sustituye `skills/<nombre>.md`.
     pub fn save_skill(&self, request: SaveSkill<'_>) -> Result<SavedDoc> {
         self.ensure_initialized()?;
-        let name = clean_md_name(request.name);
-        if name.is_empty() {
-            return Err(KnowledgeError::message(
-                "El nombre de la skill no puede estar vacío",
-            ));
-        }
-        let target = resolve_inside(&self.skills_dir(), &format!("{name}.md"))?;
+        let (name, target, doc_dir) = self.skill_location(request.name)?;
         if target.is_file() && !request.overwrite {
             return Err(KnowledgeError::message(format!(
                 "La skill '{name}' ya existe en '{}'. Pasa overwrite para sustituirla",
                 target.display()
             )));
         }
-        let Some(doc_dir) = target.parent() else {
-            return Err(KnowledgeError::message(
-                "La ruta de la skill no tiene carpeta",
-            ));
-        };
-        std::fs::create_dir_all(doc_dir).map_err(|source| io_error("crear", doc_dir, source))?;
-        let stored = self.attach(request.attach_references, doc_dir, request.copy_references)?;
+        std::fs::create_dir_all(&doc_dir).map_err(|source| io_error("crear", &doc_dir, source))?;
+        let stored = self.attach(request.attach_references, &doc_dir, request.copy_references)?;
         let title = if request.title.trim().is_empty() {
             title_from_slug(&name)
         } else {
@@ -503,47 +500,26 @@ impl KnowledgeStore {
     /// Crea o sustituye una guía. Si hace falta, crea el proyecto y un `project.md` mínimo.
     pub fn save_project_guide(&self, request: SaveGuide<'_>) -> Result<SavedDoc> {
         self.ensure_initialized()?;
-        let project_name = request.project.trim();
-        if project_name.is_empty() {
-            return Err(KnowledgeError::message(
-                "El nombre del proyecto no puede estar vacío",
-            ));
-        }
-        let proj_dir = resolve_inside(&self.projects_dir(), project_name)?;
-        let project_refs = proj_dir.join("refs");
+        let spot = self.guide_spot(request.project, request.target, request.is_entity_folder)?;
+        let project_refs = spot.proj_dir.join("refs");
         std::fs::create_dir_all(&project_refs)
             .map_err(|source| io_error("crear", &project_refs, source))?;
-
-        let clean_target = clean_md_name(request.target);
-        let (rel_md, default_title) =
-            if clean_target.is_empty() || clean_target.eq_ignore_ascii_case("project") {
-                ("project.md".to_string(), project_name.to_string())
-            } else {
-                let candidate = resolve_inside(&proj_dir, &clean_target)?;
-                if request.is_entity_folder || candidate.is_dir() {
-                    (format!("{clean_target}/brief.md"), leaf_name(&clean_target))
-                } else {
-                    (format!("{clean_target}.md"), leaf_name(&clean_target))
-                }
-            };
-        let target = resolve_inside(&proj_dir, &rel_md)?;
-        if target.is_file() && !request.overwrite {
+        if spot.target.is_file() && !request.overwrite {
             return Err(KnowledgeError::message(format!(
                 "La guía ya existe en '{}'. Pasa overwrite para sustituirla",
-                target.display()
+                spot.target.display()
             )));
         }
-        let Some(doc_dir) = target.parent() else {
-            return Err(KnowledgeError::message(
-                "La ruta de la guía no tiene carpeta",
-            ));
-        };
-        let guide_refs = doc_dir.join("refs");
+        let guide_refs = spot.doc_dir.join("refs");
         std::fs::create_dir_all(&guide_refs)
             .map_err(|source| io_error("crear", &guide_refs, source))?;
-        let stored = self.attach(request.attach_references, doc_dir, request.copy_references)?;
+        let stored = self.attach(
+            request.attach_references,
+            &spot.doc_dir,
+            request.copy_references,
+        )?;
         let title = if request.title.trim().is_empty() {
-            default_title
+            spot.default_title
         } else {
             request.title.trim().to_string()
         };
@@ -554,13 +530,17 @@ impl KnowledgeStore {
             &parse_csv(request.linked_skills),
             &stored,
         );
-        std::fs::write(&target, text).map_err(|source| io_error("escribir", &target, source))?;
+        std::fs::write(&spot.target, text)
+            .map_err(|source| io_error("escribir", &spot.target, source))?;
 
-        let project_md = proj_dir.join("project.md");
+        let project_md = spot.proj_dir.join("project.md");
         if !project_md.exists() {
             let stub = format_markdown(
-                &format!("# {project_name}\n\nContexto general del proyecto `{project_name}`."),
-                project_name,
+                &format!(
+                    "# {name}\n\nContexto general del proyecto `{name}`.",
+                    name = spot.project_name
+                ),
+                &spot.project_name,
                 &[],
                 &[],
                 &[],
@@ -569,14 +549,90 @@ impl KnowledgeStore {
                 .map_err(|source| io_error("escribir", &project_md, source))?;
         }
 
-        let mut slug = forward_relative(&target, &proj_dir);
+        let mut slug = forward_relative(&spot.target, &spot.proj_dir);
         if slug.to_ascii_lowercase().ends_with(".md") {
             slug.truncate(slug.len() - 3);
         }
         Ok(SavedDoc {
-            path: target,
+            path: spot.target,
             slug,
             references: stored.len(),
+        })
+    }
+
+    /// Escribe bytes en `refs/` junto al `.md` de la skill. No toca el Markdown.
+    pub fn deposit_skill_reference(
+        &self,
+        name: &str,
+        file_name: &str,
+        bytes: &[u8],
+    ) -> Result<String> {
+        self.ensure_initialized()?;
+        let (_name, _target, doc_dir) = self.skill_location(name)?;
+        write_new_reference(&doc_dir, file_name, bytes)
+    }
+
+    /// Escribe bytes en `refs/` junto al `.md` de la guía. No toca el Markdown.
+    pub fn deposit_guide_reference(
+        &self,
+        project: &str,
+        target: &str,
+        file_name: &str,
+        bytes: &[u8],
+    ) -> Result<String> {
+        self.ensure_initialized()?;
+        let spot = self.guide_spot(project, target, false)?;
+        write_new_reference(&spot.doc_dir, file_name, bytes)
+    }
+
+    fn skill_location(&self, name: &str) -> Result<(String, PathBuf, PathBuf)> {
+        let name = clean_md_name(name);
+        if name.is_empty() {
+            return Err(KnowledgeError::message(
+                "El nombre de la skill no puede estar vacío",
+            ));
+        }
+        let target = resolve_inside(&self.skills_dir(), &format!("{name}.md"))?;
+        let Some(doc_dir) = target.parent().map(Path::to_path_buf) else {
+            return Err(KnowledgeError::message(
+                "La ruta de la skill no tiene carpeta",
+            ));
+        };
+        Ok((name, target, doc_dir))
+    }
+
+    fn guide_spot(&self, project: &str, target: &str, is_entity_folder: bool) -> Result<GuideSpot> {
+        let project_name = project.trim();
+        if project_name.is_empty() {
+            return Err(KnowledgeError::message(
+                "El nombre del proyecto no puede estar vacío",
+            ));
+        }
+        let proj_dir = resolve_inside(&self.projects_dir(), project_name)?;
+        let clean_target = clean_md_name(target);
+        let (rel_md, default_title) =
+            if clean_target.is_empty() || clean_target.eq_ignore_ascii_case("project") {
+                ("project.md".to_string(), project_name.to_string())
+            } else {
+                let candidate = resolve_inside(&proj_dir, &clean_target)?;
+                if is_entity_folder || candidate.is_dir() {
+                    (format!("{clean_target}/brief.md"), leaf_name(&clean_target))
+                } else {
+                    (format!("{clean_target}.md"), leaf_name(&clean_target))
+                }
+            };
+        let target_path = resolve_inside(&proj_dir, &rel_md)?;
+        let Some(doc_dir) = target_path.parent().map(Path::to_path_buf) else {
+            return Err(KnowledgeError::message(
+                "La ruta de la guía no tiene carpeta",
+            ));
+        };
+        Ok(GuideSpot {
+            project_name: project_name.to_string(),
+            proj_dir,
+            target: target_path,
+            doc_dir,
+            default_title,
         })
     }
 
@@ -995,6 +1051,61 @@ impl KnowledgeStore {
             "No se encontró el archivo de referencia: {raw}"
         )))
     }
+}
+
+fn write_new_reference(doc_dir: &Path, file_name: &str, bytes: &[u8]) -> Result<String> {
+    let leaf = reference_leaf(file_name)?;
+    let refs_dir = doc_dir.join("refs");
+    std::fs::create_dir_all(&refs_dir).map_err(|source| io_error("crear", &refs_dir, source))?;
+    let dest = refs_dir.join(&leaf);
+    if dest.exists() {
+        return Err(KnowledgeError::message(format!(
+            "Ya existe '{leaf}' en refs/. No se sustituye"
+        )));
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&dest)
+        .map_err(|source| {
+            if source.kind() == std::io::ErrorKind::AlreadyExists {
+                KnowledgeError::message(format!("Ya existe '{leaf}' en refs/. No se sustituye"))
+            } else {
+                io_error("crear", &dest, source)
+            }
+        })?;
+    if let Err(source) = std::io::Write::write_all(&mut file, bytes) {
+        drop(file);
+        let _ = std::fs::remove_file(&dest);
+        return Err(io_error("escribir", &dest, source));
+    }
+    Ok(forward_relative(&dest, doc_dir))
+}
+
+fn reference_leaf(file_name: &str) -> Result<String> {
+    let cleaned = file_name.trim();
+    if cleaned.is_empty() {
+        return Err(KnowledgeError::message(
+            "El nombre del archivo no puede estar vacío",
+        ));
+    }
+    if contains_parent_segment(cleaned) {
+        return Err(KnowledgeError::message(format!(
+            "La ruta '{cleaned}' no puede contener '..'"
+        )));
+    }
+    if cleaned.contains('/') || cleaned.contains('\\') {
+        return Err(KnowledgeError::message(format!(
+            "El nombre '{cleaned}' no es un solo archivo"
+        )));
+    }
+    resolve_inside(Path::new("."), cleaned)?;
+    if !is_media_file(Path::new(cleaned)) {
+        return Err(KnowledgeError::message(format!(
+            "'{cleaned}' no es un archivo de referencia"
+        )));
+    }
+    Ok(cleaned.to_string())
 }
 
 /// `query` es una subcadena, sin distinguir mayúsculas. `tag` es exacta.

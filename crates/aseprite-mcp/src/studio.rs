@@ -11,10 +11,12 @@ use aseprite_batch::{BatchEngine, MutationEvent, validate_sprite_path};
 use aseprite_format::SpriteFile;
 use aseprite_knowledge::{KnowledgeStore, SaveGuide, SaveSkill};
 use axum::Router;
-use axum::extract::State;
+use axum::body::to_bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::response::{Html, Response};
-use axum::routing::get;
+use axum::extract::{Request, State};
+use axum::http::header;
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::{get, post};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use futures_util::{SinkExt, StreamExt};
@@ -127,6 +129,7 @@ fn router(batch: Arc<BatchEngine>, knowledge: Option<PathBuf>) -> Router {
     Router::new()
         .route("/", get(pagina))
         .route("/ws", get(eventos))
+        .route("/referencia", post(recibir_referencia))
         .with_state(EstadoStudio { batch, knowledge })
 }
 
@@ -134,6 +137,129 @@ fn router(batch: Arc<BatchEngine>, knowledge: Option<PathBuf>) -> Router {
 #[allow(clippy::unused_async)]
 async fn pagina() -> Html<&'static str> {
     Html(PAGINA)
+}
+
+// El archivo va en el cuerpo: un vídeo no cabe bien como texto JSON en el socket.
+async fn recibir_referencia(State(estado): State<EstadoStudio>, request: Request) -> Response {
+    let query = request.uri().query().unwrap_or("").to_string();
+    let (clase, nombre, destino, archivo) = match consulta_referencia(&query) {
+        Ok(partes) => partes,
+        Err(mensaje) => return json_http(error_json(&mensaje)),
+    };
+    // shortcut: el cuerpo se lee entero en memoria, escribir por trozos si un vídeo no cabe en RAM.
+    let bytes = match to_bytes(request.into_body(), usize::MAX).await {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            return json_http(error_json(
+                "No se pudo leer el archivo completo. No se escribió nada",
+            ));
+        }
+    };
+    let root = estado.knowledge.clone();
+    let mensaje = match tokio::task::spawn_blocking(move || {
+        dejar_referencia(root.as_deref(), &clase, &nombre, &destino, &archivo, &bytes)
+    })
+    .await
+    {
+        Ok(Ok(relativa)) => json!({
+            "tipo": "conocimiento",
+            "accion": "referencia",
+            "refs": relativa,
+        })
+        .to_string(),
+        Ok(Err(mensaje)) => error_json(&mensaje),
+        Err(error) => error_json(&format!("No se pudo guardar la referencia: {error}")),
+    };
+    json_http(mensaje)
+}
+
+fn json_http(body: String) -> Response {
+    (
+        [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
+        body,
+    )
+        .into_response()
+}
+
+fn consulta_referencia(query: &str) -> Result<(String, String, String, String), String> {
+    let mut clase = String::new();
+    let mut nombre = String::new();
+    let mut destino = String::new();
+    let mut archivo = String::new();
+    if !query.is_empty() {
+        for pair in query.split('&') {
+            if pair.is_empty() {
+                continue;
+            }
+            let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+            let key = decodificar_query(key)?;
+            let value = decodificar_query(value)?;
+            match key.as_str() {
+                "clase" => clase = value,
+                "nombre" => nombre = value,
+                "destino" => destino = value,
+                "archivo" => archivo = value,
+                _ => {}
+            }
+        }
+    }
+    if nombre.trim().is_empty() || (clase != "skill" && clase != "proyecto") {
+        return Err("Abre una skill o un proyecto antes de soltar una referencia".to_string());
+    }
+    if archivo.trim().is_empty() {
+        return Err("El nombre del archivo no puede estar vacío".to_string());
+    }
+    Ok((clase, nombre, destino, archivo))
+}
+
+fn decodificar_query(raw: &str) -> Result<String, String> {
+    let input = raw.as_bytes();
+    let mut out = Vec::with_capacity(input.len());
+    let mut index = 0;
+    while index < input.len() {
+        match input[index] {
+            b'+' => {
+                out.push(b' ');
+                index += 1;
+            }
+            b'%' => {
+                if index + 2 >= input.len() {
+                    return Err("La consulta está mal codificada".to_string());
+                }
+                let hex = std::str::from_utf8(&input[index + 1..index + 3])
+                    .map_err(|_| "La consulta está mal codificada".to_string())?;
+                let byte = u8::from_str_radix(hex, 16)
+                    .map_err(|_| "La consulta está mal codificada".to_string())?;
+                out.push(byte);
+                index += 3;
+            }
+            byte => {
+                out.push(byte);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8(out).map_err(|_| "La consulta no es texto".to_string())
+}
+
+fn dejar_referencia(
+    root: Option<&Path>,
+    clase: &str,
+    nombre: &str,
+    destino: &str,
+    archivo: &str,
+    bytes: &[u8],
+) -> Result<String, String> {
+    let store = abrir_conocimiento(root)?;
+    match clase {
+        "skill" => store
+            .deposit_skill_reference(nombre, archivo, bytes)
+            .map_err(|error| error.to_string()),
+        "proyecto" => store
+            .deposit_guide_reference(nombre, destino, archivo, bytes)
+            .map_err(|error| error.to_string()),
+        _ => Err("clase admite skill o proyecto".to_string()),
+    }
 }
 
 // axum exige un futuro; la mejora del socket ocurre al devolver la respuesta.
