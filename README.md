@@ -29,10 +29,10 @@ aseprite-mcp/
 ## Estado de Desarrollo
 
 - [x] **Fase 1:** Estructura del workspace, lector/compositor nativo `.aseprite` en memoria y herramientas MCP de inspección y calidad.
-- [ ] **Fase 2:** Motor transaccional Lua (`aseprite --batch`), gestor de *snapshots* y catálogo consolidado de creación y animación.
-- [ ] **Fase 3:** Motor de *Knowledge* en Markdown y referencias multimedia (`view_reference`).
-- [ ] **Fase 4:** Interfaz web **Live Studio** embebida y Editor Visual de *Knowledge*.
-- [ ] **Fase 5:** Pipeline CI/CD multiplataforma y lanzamiento `v0.1.0`.
+- [x] **Fase 2:** Motor transaccional Lua (`aseprite --batch`), gestor de *snapshots* y catálogo consolidado de creación y animación.
+- [x] **Fase 3:** Motor de *Knowledge* en Markdown y referencias multimedia (`view_reference`).
+- [x] **Fase 4:** Interfaz web **Live Studio** embebida y Editor Visual de *Knowledge*.
+- [x] **Fase 5:** Pipeline CI/CD multiplataforma y lanzamiento `v0.1.0`.
 
 ## Requisitos
 
@@ -52,6 +52,8 @@ El mismo binario incluye la página de Live Studio.
 
 `--port` elige el puerto preferido (`ASEPRITE_UI_PORT` en el modo con `--ui`). La herramienta `studio_control` con `action=open` levanta el estudio desde una sesión ya abierta; `action=status` solo dice si está activo.
 
+Si el `.aseprite` abierto en el lienzo cambia fuera del agente, el estudio lo vuelve a pintar, anota un snapshot llamado «externo» y lo dice en el estado.
+
 ## Variables
 
 | Variable | Uso |
@@ -65,7 +67,17 @@ El mismo binario incluye la página de Live Studio.
 
 ## Configuración en un IDE o CLI
 
-Cualquier cliente MCP que lance un proceso por `stdio` sirve. En Cursor, el servidor se declara así (la ruta del comando es la del binario si no está en `PATH`):
+El cliente lanza `aseprite-mcp` por `stdio`. Si el binario no está en `PATH`, `command` es su ruta. `ASEPRITE_PATH` es el ejecutable de Aseprite. `"ASEPRITE_UI": "1"` abre el estudio sin abrir el navegador.
+
+| Cliente | Archivo |
+| :--- | :--- |
+| Cursor | `.cursor/mcp.json` |
+| Claude Code | `.mcp.json` |
+| VS Code | `.mcp.json` |
+| Gemini CLI | `.gemini/settings.json` o `~/.gemini/settings.json` |
+| Antigravity | `.agents/mcp_config.json` o `~/.gemini/config/mcp_config.json` |
+
+El mismo bloque vale en los cinco. En VS Code y Claude Code se puede añadir `"type": "stdio"`.
 
 ```json
 {
@@ -79,8 +91,6 @@ Cualquier cliente MCP que lance un proceso por `stdio` sirve. En Cursor, el serv
   }
 }
 ```
-
-Para ver el lienzo durante la sesión, añade `"ASEPRITE_UI": "1"`.
 
 ## Knowledge
 
