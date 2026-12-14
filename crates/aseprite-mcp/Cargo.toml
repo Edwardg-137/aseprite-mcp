@@ -24,6 +24,7 @@ base64.workspace = true
 clap.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 image.workspace = true
+notify = "6.1"
 rmcp.workspace = true
 schemars.workspace = true
 serde.workspace = true

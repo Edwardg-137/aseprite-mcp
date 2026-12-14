@@ -195,6 +195,10 @@ socket.onmessage = (message) => {
     }
     return;
   }
+  if (data.tipo === "externo") {
+    estado.textContent = data.mensaje || "El archivo cambió fuera del turno del agente.";
+    return;
+  }
   if (data.tipo === "error") { estado.textContent = data.mensaje || "Error"; return; }
   if (data.tipo === "aseprite") {
     estado.textContent = data.aviso || "Abierto en Aseprite.";

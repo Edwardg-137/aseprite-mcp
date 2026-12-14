@@ -140,6 +140,14 @@ impl<S: ProcessSpawner + std::fmt::Debug> BatchEngine<S> {
         self.snapshots.list(path)
     }
 
+    /// Anota en el anillo los bytes previos a un guardado que no hizo el agente.
+    ///
+    /// No lanza Lua ni Aseprite. `None` si el historial está desactivado.
+    pub fn anotar_externo(&self, path: &Path, prior: &[u8]) -> Option<SnapshotInfo> {
+        self.snapshots
+            .record(path, "externo", "", Some(prior.to_vec()))
+    }
+
     /// Bytes del archivo justo antes y justo después de un paso.
     ///
     /// El después de un paso viejo es lo que capturó el paso siguiente.

@@ -1,13 +1,16 @@
 //! Servidor HTTP de Live Studio en 127.0.0.1.
 //!
-//! Sirve el lienzo y reenvía cada `MutationEvent` por WebSocket.
-//! No escucha hasta que alguien lo abre.
+//! Sirve el lienzo, reenvía cada `MutationEvent` por WebSocket y avisa si el
+//! sprite abierto cambia fuera del agente. No escucha hasta que alguien lo abre.
 
+use std::ffi::OsString;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::{Duration, Instant};
 
-use aseprite_batch::{BatchEngine, MutationEvent, validate_sprite_path};
+use aseprite_batch::{BatchEngine, MutationEvent, canonical_sprite_key, validate_sprite_path};
 use aseprite_format::SpriteFile;
 use aseprite_knowledge::{KnowledgeStore, KnowledgeWatcher, SaveGuide, SaveSkill};
 
@@ -21,7 +24,9 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use futures_util::stream::SplitSink;
 use futures_util::{SinkExt, StreamExt};
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::{Mutex, broadcast, oneshot};
@@ -36,6 +41,9 @@ const PAGINA: &str = include_str!("live_studio.html");
 
 // shortcut: 4 MiB de RGBA en bruto, comprimir el envío si un sprite de trabajo no cabe.
 const MAX_RGBA_BYTES: usize = 4 * 1024 * 1024;
+
+// shortcut: un MutationEvent tapa los notify de esa ruta durante 1 s, ampliarlo si el aviso del sistema llega después.
+const PROPIO_MS: u64 = 1000;
 
 // Magenta opaco: no aparece en el sprite y marca solo el píxel que cambió.
 const MASCARA_RGBA: [u8; 4] = [255, 0, 255, 255];
@@ -276,6 +284,7 @@ async fn eventos(ws: WebSocketUpgrade, State(estado): State<EstadoStudio>) -> Re
 struct Vista {
     ruta: Option<String>,
     capa: Option<String>,
+    bytes: Option<Vec<u8>>,
 }
 
 enum Llegada {
@@ -294,13 +303,15 @@ async fn emitir(
     let mut vista = Vista {
         ruta: None,
         capa: None,
+        bytes: None,
     };
     let mut watcher: Option<KnowledgeWatcher> = None;
     let mut vigilancia_rota = false;
+    let mut ojo = OjoSprite::nuevo();
     // shortcut: consulta cada 400 ms, bajarlo si el editor tiene que ver el cambio al instante.
-    let mut reloj = tokio::time::interval(std::time::Duration::from_millis(400));
+    let mut reloj = tokio::time::interval(Duration::from_millis(400));
     reloj.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    loop {
+    'estudio: loop {
         let llegada = tokio::select! {
             _ = reloj.tick() => Llegada::Reloj,
             event = events.recv() => Llegada::Evento(event),
@@ -317,21 +328,40 @@ async fn emitir(
                         Err(_) => vigilancia_rota = true,
                     }
                 }
-                let Some(activo) = &watcher else {
-                    continue;
-                };
-                let cambios = activo.poll();
-                if cambios.is_empty() {
-                    continue;
+                if let Some(activo) = &watcher {
+                    let cambios = activo.poll();
+                    if !cambios.is_empty() {
+                        let payload = json!({
+                            "tipo": "vigilancia",
+                            "cambios": cambios.iter().map(|cambio| json!({
+                                "ruta": cambio.path,
+                                "accion": cambio.kind.clave(),
+                            })).collect::<Vec<_>>(),
+                        });
+                        if enviar_texto(&mut writer, &payload.to_string())
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
                 }
-                let payload = json!({
-                    "tipo": "vigilancia",
-                    "cambios": cambios.iter().map(|cambio| json!({
-                        "ruta": cambio.path,
-                        "accion": cambio.kind.clave(),
-                    })).collect::<Vec<_>>(),
-                });
-                if enviar_texto(&mut writer, &payload.to_string())
+                loop {
+                    match events.try_recv() {
+                        Ok(event) => {
+                            if aplicar_mutacion(&mut writer, &mut vista, &mut ojo, event)
+                                .await
+                                .is_err()
+                            {
+                                break 'estudio;
+                            }
+                        }
+                        Err(broadcast::error::TryRecvError::Lagged(_)) => {}
+                        Err(broadcast::error::TryRecvError::Empty) => break,
+                        Err(broadcast::error::TryRecvError::Closed) => break 'estudio,
+                    }
+                }
+                if mirar_sprite(&mut writer, &mut vista, &batch, &mut ojo)
                     .await
                     .is_err()
                 {
@@ -339,36 +369,27 @@ async fn emitir(
                 }
             }
             Llegada::Evento(Ok(event)) => {
-                let Ok(payload) = serde_json::to_string(&event) else {
-                    continue;
-                };
-                if enviar_texto(&mut writer, &payload).await.is_err() {
-                    break;
-                }
-                if !es_aseprite(&event.path) {
-                    continue;
-                }
-                if vista.ruta.as_deref() != Some(event.path.as_str()) {
-                    vista.capa = None;
-                }
-                vista.ruta = Some(event.path.clone());
-                let mut lienzo = lienzo_para(&event.path, vista.capa.as_deref()).await;
-                if lienzo.is_err() && vista.capa.take().is_some() {
-                    lienzo = lienzo_para(&event.path, None).await;
-                }
-                let mensaje = lienzo.unwrap_or_else(|message| error_json(&message));
-                if enviar_texto(&mut writer, &mensaje).await.is_err() {
+                if aplicar_mutacion(&mut writer, &mut vista, &mut ojo, event)
+                    .await
+                    .is_err()
+                {
                     break;
                 }
             }
             Llegada::Evento(Err(broadcast::error::RecvError::Lagged(_))) => {}
             Llegada::Evento(Err(broadcast::error::RecvError::Closed)) => break,
             Llegada::Cliente(Some(Ok(Message::Text(text)))) => {
+                let antes = vista.ruta.clone();
                 if let Some(mensaje) =
                     orden_del_cliente(&text, &mut vista, &batch, knowledge.as_deref()).await
                     && enviar_texto(&mut writer, &mensaje).await.is_err()
                 {
                     break;
+                }
+                if vista.ruta != antes {
+                    ojo.pendiente = false;
+                    ojo.retenido = None;
+                    ojo.fallo = None;
                 }
             }
             Llegada::Cliente(Some(Ok(Message::Ping(payload)))) => {
@@ -385,10 +406,246 @@ async fn emitir(
 }
 
 async fn enviar_texto(
-    writer: &mut futures_util::stream::SplitSink<WebSocket, Message>,
+    writer: &mut SplitSink<WebSocket, Message>,
     payload: &str,
 ) -> Result<(), axum::Error> {
     writer.send(Message::Text(payload.to_string().into())).await
+}
+
+struct OjoSprite {
+    vigilante: Option<VigilanteSprite>,
+    fallo: Option<String>,
+    pendiente: bool,
+    retenido: Option<Vec<u8>>,
+    propio: Option<(PathBuf, Instant)>,
+}
+
+impl OjoSprite {
+    fn nuevo() -> Self {
+        Self {
+            vigilante: None,
+            fallo: None,
+            pendiente: false,
+            retenido: None,
+            propio: None,
+        }
+    }
+
+    fn propio_cubre(&self, clave: &Path) -> bool {
+        self.propio
+            .as_ref()
+            .is_some_and(|(ruta, hasta)| Instant::now() < *hasta && ruta == clave)
+    }
+}
+
+struct VigilanteSprite {
+    clave: PathBuf,
+    nombre: OsString,
+    _watcher: RecommendedWatcher,
+    rx: Receiver<notify::Result<Event>>,
+}
+
+impl VigilanteSprite {
+    fn abrir(ruta: &Path) -> Result<Self, String> {
+        let nombre = ruta
+            .file_name()
+            .ok_or_else(|| format!("No se pudo vigilar '{}': no es un archivo", ruta.display()))?
+            .to_os_string();
+        let padre = ruta
+            .parent()
+            .filter(|padre| padre.is_dir())
+            .ok_or_else(|| {
+                format!(
+                    "No se pudo vigilar '{}': la carpeta no existe",
+                    ruta.display()
+                )
+            })?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut watcher = notify::recommended_watcher(tx)
+            .map_err(|error| format!("No se pudo vigilar '{}': {error}", ruta.display()))?;
+        // shortcut: se vigila la carpeta del sprite para ver el renombrado atómico, vigilar el archivo si notify avisa del reemplazo.
+        watcher
+            .watch(padre, RecursiveMode::NonRecursive)
+            .map_err(|error| format!("No se pudo vigilar '{}': {error}", ruta.display()))?;
+        let vigia = Self {
+            clave: canonical_sprite_key(ruta),
+            nombre,
+            _watcher: watcher,
+            rx,
+        };
+        vigia.poll()?;
+        Ok(vigia)
+    }
+
+    fn poll(&self) -> Result<bool, String> {
+        let mut cambio = false;
+        loop {
+            match self.rx.try_recv() {
+                Ok(Ok(event)) => {
+                    if self.afecta(&event) {
+                        cambio = true;
+                    }
+                }
+                Ok(Err(error)) => {
+                    return Err(format!("No se pudo vigilar el sprite: {error}"));
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    return Err("No se pudo vigilar el sprite: la vigilancia se cortó".to_string());
+                }
+            }
+        }
+        Ok(cambio)
+    }
+
+    fn afecta(&self, event: &Event) -> bool {
+        match event.kind {
+            EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_) | EventKind::Any => {
+            }
+            _ => return false,
+        }
+        if event.paths.is_empty() {
+            return true;
+        }
+        event.paths.iter().any(|path| {
+            canonical_sprite_key(path) == self.clave
+                || path.file_name() == Some(self.nombre.as_os_str())
+        })
+    }
+}
+
+async fn aplicar_mutacion(
+    writer: &mut SplitSink<WebSocket, Message>,
+    vista: &mut Vista,
+    ojo: &mut OjoSprite,
+    event: MutationEvent,
+) -> Result<(), axum::Error> {
+    let Ok(payload) = serde_json::to_string(&event) else {
+        return Ok(());
+    };
+    enviar_texto(writer, &payload).await?;
+    if !es_aseprite(&event.path) {
+        return Ok(());
+    }
+    ojo.propio = Some((
+        canonical_sprite_key(Path::new(&event.path)),
+        Instant::now() + Duration::from_millis(PROPIO_MS),
+    ));
+    ojo.pendiente = false;
+    ojo.retenido = None;
+    if vista.ruta.as_deref() != Some(event.path.as_str()) {
+        vista.capa = None;
+        vista.bytes = None;
+    }
+    vista.ruta = Some(event.path.clone());
+    let mut lienzo = lienzo_para(&event.path, vista.capa.as_deref()).await;
+    if lienzo.is_err() && vista.capa.take().is_some() {
+        lienzo = lienzo_para(&event.path, None).await;
+    }
+    match lienzo {
+        Ok((mensaje, bytes)) => {
+            vista.bytes = Some(bytes);
+            enviar_texto(writer, &mensaje).await?;
+        }
+        Err(message) => {
+            enviar_texto(writer, &error_json(&message)).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn mirar_sprite(
+    writer: &mut SplitSink<WebSocket, Message>,
+    vista: &mut Vista,
+    batch: &BatchEngine,
+    ojo: &mut OjoSprite,
+) -> Result<(), axum::Error> {
+    let Some(ruta) = vista.ruta.clone() else {
+        ojo.vigilante = None;
+        ojo.pendiente = false;
+        ojo.retenido = None;
+        return Ok(());
+    };
+    if ojo.fallo.as_deref() == Some(ruta.as_str()) {
+        return Ok(());
+    }
+    let clave = canonical_sprite_key(Path::new(&ruta));
+    let misma = ojo
+        .vigilante
+        .as_ref()
+        .is_some_and(|vigia| vigia.clave == clave);
+    if !misma {
+        match VigilanteSprite::abrir(Path::new(&ruta)) {
+            Ok(vigia) => ojo.vigilante = Some(vigia),
+            Err(mensaje) => {
+                ojo.vigilante = None;
+                ojo.fallo = Some(ruta);
+                return enviar_texto(writer, &error_json(&mensaje)).await;
+            }
+        }
+    }
+    let cambio = match ojo.vigilante.as_ref().map(VigilanteSprite::poll) {
+        Some(Ok(cambio)) => cambio,
+        Some(Err(mensaje)) => {
+            ojo.vigilante = None;
+            ojo.fallo = Some(ruta);
+            return enviar_texto(writer, &error_json(&mensaje)).await;
+        }
+        None => false,
+    };
+    if !cambio && !ojo.pendiente {
+        return Ok(());
+    }
+    let leidos = tokio::fs::read(&ruta).await.ok();
+    if ojo.propio_cubre(&clave) {
+        ojo.pendiente = false;
+        ojo.retenido = None;
+        if let Some(bytes) = leidos {
+            vista.bytes = Some(bytes);
+        }
+        return Ok(());
+    }
+    if leidos.is_some() && leidos == vista.bytes && ojo.retenido.is_none() {
+        ojo.pendiente = false;
+        return Ok(());
+    }
+    if !ojo.pendiente {
+        // shortcut: el cambio espera un tick de 400 ms por si el MutationEvent aún no llegó, bajar el reloj si el aviso tiene que salir en el mismo tick.
+        ojo.retenido = vista.bytes.clone();
+        ojo.pendiente = true;
+        return Ok(());
+    }
+    ojo.pendiente = false;
+    let previo = ojo.retenido.take();
+    if let Some(previo) = previo {
+        let _ = batch.anotar_externo(Path::new(&ruta), &previo);
+    }
+    let mut lienzo = lienzo_para(&ruta, vista.capa.as_deref()).await;
+    if lienzo.is_err() && vista.capa.take().is_some() {
+        lienzo = lienzo_para(&ruta, None).await;
+    }
+    match lienzo {
+        Ok((mensaje, bytes)) => {
+            vista.bytes = Some(bytes);
+            let mensaje = con_historial(batch, &ruta, mensaje);
+            enviar_texto(writer, &mensaje).await?;
+        }
+        Err(message) => {
+            if let Some(bytes) = leidos {
+                vista.bytes = Some(bytes);
+            }
+            enviar_texto(writer, &error_json(&message)).await?;
+        }
+    }
+    enviar_texto(
+        writer,
+        &json!({
+            "tipo": "externo",
+            "mensaje": "El archivo cambió fuera del turno del agente.",
+        })
+        .to_string(),
+    )
+    .await
 }
 
 async fn orden_del_cliente(
@@ -412,8 +669,12 @@ async fn orden_del_cliente(
             Ok(ruta) => {
                 vista.ruta = Some(ruta.clone());
                 vista.capa = None;
+                vista.bytes = None;
                 match lienzo_para(&ruta, None).await {
-                    Ok(mensaje) => con_historial(batch, &ruta, mensaje),
+                    Ok((mensaje, bytes)) => {
+                        vista.bytes = Some(bytes);
+                        con_historial(batch, &ruta, mensaje)
+                    }
                     Err(message) => error_json(&message),
                 }
             }
@@ -433,14 +694,16 @@ async fn orden_del_cliente(
     let Some(ruta) = vista.ruta.clone() else {
         return Some(error_json("Abre un .aseprite antes de elegir una capa"));
     };
-    Some(
-        lienzo_para(&ruta, vista.capa.as_deref())
-            .await
-            .unwrap_or_else(|message| error_json(&message)),
-    )
+    Some(match lienzo_para(&ruta, vista.capa.as_deref()).await {
+        Ok((mensaje, bytes)) => {
+            vista.bytes = Some(bytes);
+            mensaje
+        }
+        Err(message) => error_json(&message),
+    })
 }
 
-async fn lienzo_para(ruta: &str, capa: Option<&str>) -> Result<String, String> {
+async fn lienzo_para(ruta: &str, capa: Option<&str>) -> Result<(String, Vec<u8>), String> {
     let ruta = ruta.to_string();
     let capa = capa.map(str::to_string);
     match tokio::task::spawn_blocking(move || lienzo_json(&ruta, capa.as_deref())).await {
@@ -801,7 +1064,7 @@ fn es_aseprite(ruta: &str) -> bool {
     ruta.trim().to_ascii_lowercase().ends_with(".aseprite")
 }
 
-fn lienzo_json(ruta: &str, capa: Option<&str>) -> Result<String, String> {
+fn lienzo_json(ruta: &str, capa: Option<&str>) -> Result<(String, Vec<u8>), String> {
     preparar_ruta(ruta)?;
     let bytes =
         std::fs::read(ruta).map_err(|error| format!("No se pudo leer '{ruta}': {error}"))?;
@@ -858,7 +1121,7 @@ fn lienzo_json(ruta: &str, capa: Option<&str>) -> Result<String, String> {
             })
         })
         .collect::<Vec<_>>();
-    serde_json::to_string(&json!({
+    let texto = serde_json::to_string(&json!({
         "tipo": "lienzo",
         "ruta": ruta,
         "ancho": sprite.width,
@@ -868,7 +1131,8 @@ fn lienzo_json(ruta: &str, capa: Option<&str>) -> Result<String, String> {
         "etiquetas": etiquetas,
         "frames": frames,
     }))
-    .map_err(|error| format!("No se pudo serializar el lienzo: {error}"))
+    .map_err(|error| format!("No se pudo serializar el lienzo: {error}"))?;
+    Ok((texto, bytes))
 }
 
 fn error_json(mensaje: &str) -> String {
@@ -1063,7 +1327,7 @@ mod tests {
         std::fs::write(&path, sprite_de_prueba()).unwrap();
         let ruta = path.to_string_lossy().to_string();
 
-        let compuesto: Value = serde_json::from_str(&lienzo_json(&ruta, None).unwrap()).unwrap();
+        let compuesto: Value = serde_json::from_str(&lienzo_json(&ruta, None).unwrap().0).unwrap();
         assert_eq!(compuesto["ancho"], 2);
         assert_eq!(compuesto["frames"][0]["ms"], 100);
         assert_eq!(compuesto["frames"][1]["ms"], 50);
@@ -1080,7 +1344,7 @@ mod tests {
         );
 
         let aislado: Value =
-            serde_json::from_str(&lienzo_json(&ruta, Some("Fondo")).unwrap()).unwrap();
+            serde_json::from_str(&lienzo_json(&ruta, Some("Fondo")).unwrap().0).unwrap();
         assert_eq!(aislado["capa"], "Fondo");
         assert_eq!(
             pixel(aislado["frames"][0]["rgba"].as_str().unwrap(), 0),

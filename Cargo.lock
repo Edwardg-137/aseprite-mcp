@@ -110,6 +110,7 @@ dependencies = [
  "clap",
  "futures-util",
  "image",
+ "notify",
  "rmcp",
  "schemars",
  "serde",

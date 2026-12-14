@@ -420,6 +420,19 @@ async fn leer_tipo(stream: &mut TcpStream, tipo: &str) -> String {
     .unwrap_or_else(|_| panic!("no llegó un mensaje {tipo}"))
 }
 
+async fn juntar(stream: &mut TcpStream, total: Duration) -> Vec<String> {
+    let inicio = tokio::time::Instant::now();
+    let mut vistos = Vec::new();
+    while inicio.elapsed() < total {
+        let resta = total.saturating_sub(inicio.elapsed());
+        match tokio::time::timeout(resta, leer_texto(stream)).await {
+            Ok(text) => vistos.push(text),
+            Err(_) => break,
+        }
+    }
+    vistos
+}
+
 #[tokio::test]
 async fn comparar_un_paso_marca_el_pixel_y_restaurar_devuelve_el_archivo() {
     let port = puerto_libre().await;
@@ -743,6 +756,182 @@ async fn un_markdown_externo_avisa_en_el_socket_y_el_socket_sigue() {
     enviar_texto(&mut socket, r#"{"conocimiento":"listar"}"#).await;
     let lista = leer_tipo(&mut socket, "conocimiento").await;
     assert!(lista.contains("\"accion\":\"lista\""), "{lista}");
+
+    drop(socket);
+    let _ = client.cancel().await;
+    server_task.abort();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn un_sprite_reescrito_fuera_avisa_y_el_lienzo_sigue() {
+    let port = puerto_libre().await;
+    let root = std::env::temp_dir().join(format!(
+        "aseprite-mcp-externo-{}-{port}",
+        std::process::id()
+    ));
+    let knowledge = root.join("knowledge");
+    let sprite_dir = root.join("dibujo");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&sprite_dir).unwrap();
+    let sprite = sprite_dir.join("hero.aseprite");
+    let rojo = sprite_plano([255, 0, 0, 255]);
+    let azul = sprite_plano([0, 0, 255, 255]);
+    std::fs::write(&sprite, &rojo).unwrap();
+    let ruta = sprite.to_string_lossy().to_string();
+
+    let (server_io, client_io) = tokio::io::duplex(64 * 1024);
+    let server = AsepriteMcpServer::with_studio_port_and_knowledge(port, &knowledge);
+    let server_task = tokio::spawn(async move {
+        let running = server.serve(server_io).await.expect("servidor");
+        let _ = running.waiting().await;
+    });
+    let client = TestMcpClient.serve(client_io).await.expect("cliente");
+    let opened = client
+        .call_tool(
+            CallToolRequestParams::new("studio_control")
+                .with_arguments(json!({ "action": "open" }).as_object().cloned().unwrap()),
+        )
+        .await
+        .expect("abrir estudio");
+    assert_ne!(opened.is_error, Some(true), "{}", text_of(&opened));
+    let body: Value = serde_json::from_str(&text_of(&opened)).unwrap();
+    let studio_port = body["puerto"].as_u64().unwrap() as u16;
+    let mut socket = conectar_eventos(studio_port).await;
+
+    enviar_texto(&mut socket, &json!({ "abrir": &ruta }).to_string()).await;
+    let lienzo = leer_tipo(&mut socket, "lienzo").await;
+    let doc: Value = serde_json::from_str(&lienzo).unwrap();
+    assert_eq!(primer_pixel(&doc), [255, 0, 0, 255]);
+    tokio::time::sleep(Duration::from_millis(800)).await;
+
+    std::fs::write(&sprite, &azul).unwrap();
+    let aviso = leer_tipo(&mut socket, "externo").await;
+    assert!(
+        aviso.contains("El archivo cambió fuera del turno del agente."),
+        "{aviso}"
+    );
+    assert!(
+        !knowledge.exists(),
+        "el vigilante del sprite no crea knowledge"
+    );
+
+    enviar_texto(&mut socket, r#"{"capa":""}"#).await;
+    let sigue = leer_tipo(&mut socket, "lienzo").await;
+    let doc: Value = serde_json::from_str(&sigue).unwrap();
+    assert_eq!(primer_pixel(&doc), [0, 0, 255, 255], "{sigue}");
+
+    let listed = client
+        .call_tool(
+            CallToolRequestParams::new("list_snapshots")
+                .with_arguments(json!({ "filename": ruta }).as_object().cloned().unwrap()),
+        )
+        .await
+        .expect("historial");
+    assert_ne!(listed.is_error, Some(true), "{}", text_of(&listed));
+    let body: Value = serde_json::from_str(&text_of(&listed)).unwrap();
+    let snapshots = body["snapshots"].as_array().unwrap();
+    assert_eq!(snapshots.len(), 1, "{body}");
+    assert_eq!(snapshots[0]["herramienta"], "externo");
+    assert_eq!(snapshots[0]["bytes"], rojo.len());
+
+    drop(socket);
+    let _ = client.cancel().await;
+    server_task.abort();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn una_mutacion_del_motor_no_avisa_como_externa() {
+    let port = puerto_libre().await;
+    let root =
+        std::env::temp_dir().join(format!("aseprite-mcp-propio-{}-{port}", std::process::id()));
+    let knowledge = root.join("knowledge");
+    let sprite_dir = root.join("dibujo");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&sprite_dir).unwrap();
+    let origen = sprite_dir.join("origen.aseprite");
+    let destino = sprite_dir.join("hero.aseprite");
+    std::fs::write(&origen, sprite_plano([0, 0, 255, 255])).unwrap();
+    std::fs::write(&destino, sprite_plano([255, 0, 0, 255])).unwrap();
+    let ruta = destino.to_string_lossy().to_string();
+
+    let (server_io, client_io) = tokio::io::duplex(64 * 1024);
+    let server = AsepriteMcpServer::with_studio_port_and_knowledge(port, &knowledge);
+    let server_task = tokio::spawn(async move {
+        let running = server.serve(server_io).await.expect("servidor");
+        let _ = running.waiting().await;
+    });
+    let client = TestMcpClient.serve(client_io).await.expect("cliente");
+    let opened = client
+        .call_tool(
+            CallToolRequestParams::new("studio_control")
+                .with_arguments(json!({ "action": "open" }).as_object().cloned().unwrap()),
+        )
+        .await
+        .expect("abrir estudio");
+    assert_ne!(opened.is_error, Some(true), "{}", text_of(&opened));
+    let body: Value = serde_json::from_str(&text_of(&opened)).unwrap();
+    let studio_port = body["puerto"].as_u64().unwrap() as u16;
+    let mut socket = conectar_eventos(studio_port).await;
+
+    enviar_texto(&mut socket, &json!({ "abrir": &ruta }).to_string()).await;
+    let lienzo = leer_tipo(&mut socket, "lienzo").await;
+    assert!(lienzo.contains("\"tipo\":\"lienzo\""), "{lienzo}");
+    tokio::time::sleep(Duration::from_millis(800)).await;
+
+    let copied = client
+        .call_tool(
+            CallToolRequestParams::new("copy_sprite").with_arguments(
+                json!({
+                    "filename": origen.to_string_lossy(),
+                    "output_filename": ruta,
+                    "overwrite": true
+                })
+                .as_object()
+                .cloned()
+                .unwrap(),
+            ),
+        )
+        .await
+        .expect("copiar");
+    assert_ne!(copied.is_error, Some(true), "{}", text_of(&copied));
+
+    let vistos = juntar(&mut socket, Duration::from_millis(1500)).await;
+    assert!(
+        vistos
+            .iter()
+            .any(|texto| texto.contains("\"tool\":\"copy_sprite\"")),
+        "no llegó la mutación: {vistos:?}"
+    );
+    assert!(
+        vistos
+            .iter()
+            .all(|texto| !texto.contains("\"tipo\":\"externo\"")),
+        "la copia del motor se contó como externa: {vistos:?}"
+    );
+
+    let listed = client
+        .call_tool(
+            CallToolRequestParams::new("list_snapshots")
+                .with_arguments(json!({ "filename": ruta }).as_object().cloned().unwrap()),
+        )
+        .await
+        .expect("historial");
+    let body: Value = serde_json::from_str(&text_of(&listed)).unwrap();
+    let snapshots = body["snapshots"].as_array().unwrap();
+    assert!(
+        snapshots
+            .iter()
+            .all(|paso| paso["herramienta"] != "externo"),
+        "{body}"
+    );
+    assert!(
+        snapshots
+            .iter()
+            .any(|paso| paso["herramienta"] == "copy_sprite"),
+        "{body}"
+    );
 
     drop(socket);
     let _ = client.cancel().await;
