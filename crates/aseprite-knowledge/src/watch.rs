@@ -220,6 +220,8 @@ mod tests {
         let store = KnowledgeStore::new(&dir).unwrap();
         let watcher = store.watch().unwrap();
         let _ = watcher.poll();
+        // El sondeo de macOS toma la foto inicial en el primer intervalo.
+        std::thread::sleep(std::time::Duration::from_millis(400));
 
         let file = dir.join("skills").join("extra.md");
         std::fs::write(&file, "# Extra\n").unwrap();

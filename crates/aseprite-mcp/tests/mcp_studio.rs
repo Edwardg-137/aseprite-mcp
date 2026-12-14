@@ -803,7 +803,7 @@ async fn un_sprite_reescrito_fuera_avisa_y_el_lienzo_sigue() {
     let lienzo = leer_tipo(&mut socket, "lienzo").await;
     let doc: Value = serde_json::from_str(&lienzo).unwrap();
     assert_eq!(primer_pixel(&doc), [255, 0, 0, 255]);
-    tokio::time::sleep(Duration::from_millis(800)).await;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
 
     std::fs::write(&sprite, &azul).unwrap();
     let aviso = leer_tipo(&mut socket, "externo").await;
@@ -878,7 +878,7 @@ async fn una_mutacion_del_motor_no_avisa_como_externa() {
     enviar_texto(&mut socket, &json!({ "abrir": &ruta }).to_string()).await;
     let lienzo = leer_tipo(&mut socket, "lienzo").await;
     assert!(lienzo.contains("\"tipo\":\"lienzo\""), "{lienzo}");
-    tokio::time::sleep(Duration::from_millis(800)).await;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
 
     let copied = client
         .call_tool(

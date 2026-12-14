@@ -42,8 +42,8 @@ const PAGINA: &str = include_str!("live_studio.html");
 // shortcut: 4 MiB de RGBA en bruto, comprimir el envío si un sprite de trabajo no cabe.
 const MAX_RGBA_BYTES: usize = 4 * 1024 * 1024;
 
-// shortcut: un MutationEvent tapa los notify de esa ruta durante 1 s, ampliarlo si el aviso del sistema llega después.
-const PROPIO_MS: u64 = 1000;
+// shortcut: un MutationEvent tapa los notify de esa ruta durante 2 s, ampliarlo si el aviso del sistema llega después.
+const PROPIO_MS: u64 = 2000;
 
 // Magenta opaco: no aparece en el sprite y marca solo el píxel que cambió.
 const MASCARA_RGBA: [u8; 4] = [255, 0, 255, 255];
