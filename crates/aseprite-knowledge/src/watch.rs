@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
-use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{Event, EventKind, RecursiveMode, Watcher};
 
 use crate::error::{KnowledgeError, Result};
 use crate::markdown::is_media_file;
@@ -49,8 +49,22 @@ pub struct WatchEvent {
 /// Hay que conservar el valor: al soltarlo, la vigilancia se detiene.
 pub struct KnowledgeWatcher {
     root: PathBuf,
-    _watcher: RecommendedWatcher,
+    _watcher: Box<dyn Watcher + Send>,
     rx: Receiver<notify::Result<Event>>,
+}
+
+// shortcut: en macOS se sondea cada 200 ms porque FSEvents puede tumbar el hilo, volver a recommended_watcher cuando notify acepte los flags nuevos.
+fn nuevo_vigilante(
+    tx: std::sync::mpsc::Sender<notify::Result<Event>>,
+) -> std::result::Result<Box<dyn Watcher + Send>, notify::Error> {
+    if cfg!(target_os = "macos") {
+        Ok(Box::new(notify::PollWatcher::new(
+            tx,
+            notify::Config::default().with_poll_interval(std::time::Duration::from_millis(200)),
+        )?))
+    } else {
+        Ok(Box::new(notify::recommended_watcher(tx)?))
+    }
 }
 
 impl KnowledgeWatcher {
@@ -62,7 +76,7 @@ impl KnowledgeWatcher {
             )));
         }
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut watcher = notify::recommended_watcher(tx).map_err(|error| {
+        let mut watcher = nuevo_vigilante(tx).map_err(|error| {
             KnowledgeError::message(format!("No se pudo vigilar '{}': {error}", root.display()))
         })?;
         watcher

@@ -26,7 +26,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use futures_util::stream::SplitSink;
 use futures_util::{SinkExt, StreamExt};
-use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{Event, EventKind, RecursiveMode, Watcher};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::{Mutex, broadcast, oneshot};
@@ -441,8 +441,22 @@ impl OjoSprite {
 struct VigilanteSprite {
     clave: PathBuf,
     nombre: OsString,
-    _watcher: RecommendedWatcher,
+    _watcher: Box<dyn Watcher + Send>,
     rx: Receiver<notify::Result<Event>>,
+}
+
+// shortcut: en macOS se sondea cada 200 ms porque FSEvents puede tumbar el hilo, volver a recommended_watcher cuando notify acepte los flags nuevos.
+fn nuevo_vigilante(
+    tx: std::sync::mpsc::Sender<notify::Result<Event>>,
+) -> Result<Box<dyn Watcher + Send>, notify::Error> {
+    if cfg!(target_os = "macos") {
+        Ok(Box::new(notify::PollWatcher::new(
+            tx,
+            notify::Config::default().with_poll_interval(Duration::from_millis(200)),
+        )?))
+    } else {
+        Ok(Box::new(notify::recommended_watcher(tx)?))
+    }
 }
 
 impl VigilanteSprite {
@@ -461,7 +475,7 @@ impl VigilanteSprite {
                 )
             })?;
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut watcher = notify::recommended_watcher(tx)
+        let mut watcher = nuevo_vigilante(tx)
             .map_err(|error| format!("No se pudo vigilar '{}': {error}", ruta.display()))?;
         // shortcut: se vigila la carpeta del sprite para ver el renombrado atómico, vigilar el archivo si notify avisa del reemplazo.
         watcher
