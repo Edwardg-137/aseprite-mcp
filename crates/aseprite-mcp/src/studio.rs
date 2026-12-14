@@ -1418,9 +1418,10 @@ mod tests {
         let traviesa = abrir_en_escritorio(&batch, Some("../fuera.aseprite"));
         assert!(traviesa.contains(".."), "{traviesa}");
         assert!(!binary_explicito_ausente(Path::new("aseprite.exe")));
-        assert!(binary_explicito_ausente(Path::new(
-            r"C:\no-existe-aseprite-mcp\aseprite.exe"
-        )));
+        let ausente = std::env::temp_dir()
+            .join("no-existe-aseprite-mcp")
+            .join("aseprite.exe");
+        assert!(binary_explicito_ausente(&ausente), "{}", ausente.display());
 
         let comando = comando_escritorio(Path::new("aseprite.exe"), r"C:\dibujo\hero.aseprite");
         assert_eq!(comando.get_program(), std::ffi::OsStr::new("aseprite.exe"));
