@@ -708,6 +708,49 @@ async fn soltar_un_png_en_la_skill_escribe_refs_y_el_socket_sigue() {
 }
 
 #[tokio::test]
+async fn un_markdown_externo_avisa_en_el_socket_y_el_socket_sigue() {
+    let port = puerto_libre().await;
+    let root = std::env::temp_dir().join(format!(
+        "aseprite-mcp-watch-ws-{}-{port}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("skills")).unwrap();
+    let (server_io, client_io) = tokio::io::duplex(64 * 1024);
+    let server = AsepriteMcpServer::with_studio_port_and_knowledge(port, &root);
+    let server_task = tokio::spawn(async move {
+        let running = server.serve(server_io).await.expect("servidor");
+        let _ = running.waiting().await;
+    });
+    let client = TestMcpClient.serve(client_io).await.expect("cliente");
+    let opened = client
+        .call_tool(
+            CallToolRequestParams::new("studio_control")
+                .with_arguments(json!({ "action": "open" }).as_object().cloned().unwrap()),
+        )
+        .await
+        .expect("abrir estudio");
+    assert_ne!(opened.is_error, Some(true), "{}", text_of(&opened));
+    let body: Value = serde_json::from_str(&text_of(&opened)).unwrap();
+    let studio_port = body["puerto"].as_u64().unwrap() as u16;
+    let mut socket = conectar_eventos(studio_port).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+
+    std::fs::write(root.join("skills").join("extra.md"), "# Extra\n").unwrap();
+    let aviso = leer_tipo(&mut socket, "vigilancia").await;
+    assert!(aviso.contains("skills/extra.md"), "{aviso}");
+
+    enviar_texto(&mut socket, r#"{"conocimiento":"listar"}"#).await;
+    let lista = leer_tipo(&mut socket, "conocimiento").await;
+    assert!(lista.contains("\"accion\":\"lista\""), "{lista}");
+
+    drop(socket);
+    let _ = client.cancel().await;
+    server_task.abort();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
 async fn la_vista_del_agente_devuelve_la_hoja_y_el_socket_sigue() {
     let port = puerto_libre().await;
     let root =

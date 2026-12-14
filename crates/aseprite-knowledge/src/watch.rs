@@ -1,8 +1,8 @@
 //! Vigilancia de la carpeta de knowledge con `notify`.
 //!
 //! Avisa de altas, cambios y borrados de Markdown y de referencias
-//! (`.aseprite`, imágenes y vídeo). El servidor headless no arranca el watcher:
-//! el visor en vivo lo consumirá cuando exista el estudio.
+//! (`.aseprite`, imágenes y vídeo). El servidor headless no arranca el watcher.
+//! Live Studio lo consulta mientras hay un navegador conectado.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -97,6 +97,14 @@ impl KnowledgeStore {
         self.ensure_initialized()?;
         KnowledgeWatcher::watch(self.root())
     }
+
+    /// Vigila la carpeta si ya existe. No la crea.
+    pub fn watch_existing(&self) -> Result<Option<KnowledgeWatcher>> {
+        if !self.root().is_dir() {
+            return Ok(None);
+        }
+        Ok(Some(KnowledgeWatcher::watch(self.root())?))
+    }
 }
 
 fn push_event(root: &Path, event: Event, out: &mut Vec<WatchEvent>) {
@@ -166,6 +174,22 @@ fn normalize_prefix(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn una_carpeta_que_no_existe_no_se_crea_ni_se_vigila() {
+        let dir = std::env::temp_dir().join(format!(
+            "aseprite-mcp-watch-ausente-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("reloj")
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = KnowledgeStore::new(&dir).unwrap();
+        assert!(store.watch_existing().unwrap().is_none());
+        assert!(!dir.exists());
+    }
 
     #[test]
     fn un_markdown_nuevo_y_su_borrado_se_ven() {

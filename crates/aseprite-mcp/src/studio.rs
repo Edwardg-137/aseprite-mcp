@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use aseprite_batch::{BatchEngine, MutationEvent, validate_sprite_path};
 use aseprite_format::SpriteFile;
-use aseprite_knowledge::{KnowledgeStore, SaveGuide, SaveSkill};
+use aseprite_knowledge::{KnowledgeStore, KnowledgeWatcher, SaveGuide, SaveSkill};
 
 use crate::tools::knowledge::reference_json;
 use axum::Router;
@@ -279,6 +279,7 @@ struct Vista {
 }
 
 enum Llegada {
+    Reloj,
     Evento(Result<MutationEvent, broadcast::error::RecvError>),
     Cliente(Option<Result<Message, axum::Error>>),
 }
@@ -294,12 +295,49 @@ async fn emitir(
         ruta: None,
         capa: None,
     };
+    let mut watcher: Option<KnowledgeWatcher> = None;
+    let mut vigilancia_rota = false;
+    // shortcut: consulta cada 400 ms, bajarlo si el editor tiene que ver el cambio al instante.
+    let mut reloj = tokio::time::interval(std::time::Duration::from_millis(400));
+    reloj.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         let llegada = tokio::select! {
+            _ = reloj.tick() => Llegada::Reloj,
             event = events.recv() => Llegada::Evento(event),
             incoming = reader.next() => Llegada::Cliente(incoming),
         };
         match llegada {
+            Llegada::Reloj => {
+                if watcher.is_none() && !vigilancia_rota {
+                    match abrir_conocimiento(knowledge.as_deref()) {
+                        Ok(store) => match store.watch_existing() {
+                            Ok(started) => watcher = started,
+                            Err(_) => vigilancia_rota = true,
+                        },
+                        Err(_) => vigilancia_rota = true,
+                    }
+                }
+                let Some(activo) = &watcher else {
+                    continue;
+                };
+                let cambios = activo.poll();
+                if cambios.is_empty() {
+                    continue;
+                }
+                let payload = json!({
+                    "tipo": "vigilancia",
+                    "cambios": cambios.iter().map(|cambio| json!({
+                        "ruta": cambio.path,
+                        "accion": cambio.kind.clave(),
+                    })).collect::<Vec<_>>(),
+                });
+                if enviar_texto(&mut writer, &payload.to_string())
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
             Llegada::Evento(Ok(event)) => {
                 let Ok(payload) = serde_json::to_string(&event) else {
                     continue;

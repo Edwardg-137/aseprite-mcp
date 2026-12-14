@@ -182,6 +182,19 @@ socket.onmessage = (message) => {
     catch { estado.textContent = "No se pudo mostrar el knowledge."; }
     return;
   }
+  if (data.tipo === "vigilancia") {
+    const cambios = data.cambios || [];
+    const ultimo = cambios[cambios.length - 1];
+    if (ultimo) estado.textContent = "Knowledge " + ultimo.accion + ": " + ultimo.ruta;
+    // shortcut: no recarga el formulario abierto, recargarlo si hay que mostrar el archivo externo sin perder el borrador.
+    if (catalogo) {
+      catalogo = null;
+      grafo = null;
+      enviar({ conocimiento: "listar" });
+      enviar({ conocimiento: "grafo" });
+    }
+    return;
+  }
   if (data.tipo === "error") { estado.textContent = data.mensaje || "Error"; return; }
   if (data.tipo === "aseprite") {
     estado.textContent = data.aviso || "Abierto en Aseprite.";
