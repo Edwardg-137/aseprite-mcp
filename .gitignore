@@ -1,0 +1,23 @@
+# Planificación interna y arte local
+/planeacion/
+.aseprite-backups/
+.aseprite-tests/
+*.aseprite
+*.ase
+*.design.md
+
+# Compilación y análisis local
+/target/
+/graphify-out/
+
+# Configuración personal y archivos temporales
+.env
+.env.*
+*.log
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+Desktop.ini
