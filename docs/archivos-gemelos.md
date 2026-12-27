@@ -1,6 +1,6 @@
 # Archivos gemelos y respaldos
 
-Al crear o modificar un sprite mediante el servidor, este mantendrá automáticamente un documento Markdown con el mismo nombre base. Cada trabajo podrá enlazar un maestro opcional para compartir rasgos entre varios sprites.
+Al crear o modificar un sprite mediante el servidor, este mantendrá automáticamente un documento Markdown con el mismo nombre base. Cada trabajo podrá enlazar un archivo general opcional, también llamado **maestro**, con el nombre `master-<nombre>.design.md`. Puede definir el estilo de un proyecto completo, una serie o un conjunto de piezas. Solo lo heredarán los trabajos que lo enlacen.
 
 ```text
 personajes/
@@ -19,11 +19,46 @@ Para cada decisión artística se aplicará el primer valor definido en este ord
 1. Instrucción explícita de la solicitud actual.
 2. Gemelo del trabajo.
 3. Maestro enlazado.
-4. Valor predeterminado del servidor.
 
-Una excepción puntual solo afectará al trabajo solicitado. Para cambiar una regla permanente habrá que pedirlo expresamente. Los datos observados del archivo, como sus dimensiones reales, se distinguirán de las metas artísticas.
+Si nadie define un rasgo, quedará abierto. Los valores técnicos predeterminados, como el tiempo de espera de un proceso, no decidirán la estética. Se conservará el trabajo existente. En una creación libre, las decisiones que delegues valdrán para ese encargo. Si falta una decisión imprescindible, se pedirá solo ese dato.
+
+Podrás especificar en el maestro la perspectiva, los materiales o cualquier criterio propio, y cambiarlos por campo en el gemelo. Por ejemplo, un proyecto puede pedir fondos sin contorno y una pieza concreta puede requerirlo. Un cambio del maestro influirá en la siguiente lectura de los trabajos vinculados sin redibujarlos. Los datos observados y el registro técnico no se convertirán en reglas de estilo.
+
+## Referencias visuales
+
+Adjuntar una imagen, importarla o mencionar su ruta en `Referencias` no autoriza a deducir su estilo. Indica qué quieres analizar y para qué. Estas tres peticiones tienen alcances distintos.
+
+| Petición | Resultado |
+| --- | --- |
+| «Describe solo la textura de la imagen adjunta» | Observaciones en la respuesta, sin cambios en disco. |
+| «Usa su paleta para este fondo» | Aplica solo los colores al trabajo solicitado. Registra la edición sin convertirla en una regla permanente. |
+| «Extrae la paleta y guárdala en el maestro del proyecto» | Respalda el maestro y guarda los colores y su procedencia. Los trabajos vinculados podrán heredarlos. |
+
+Para conservar una decisión en una sola pieza, pide guardarla en el gemelo. La regla guardada se podrá reutilizar sin volver a analizar la imagen. Si la referencia no está disponible, el modelo avisará y dejará sin resolver los rasgos que dependan de ella.
+
+## Estructura opcional
+
+`/espinas` podrá guardar una pose de referencia antes de dibujar el sujeto. Este ejemplo muestra una lámpara articulada. Las coordenadas se expresan en píxeles desde la esquina superior izquierda del lienzo. Cada fila identifica el hueso padre y la pieza asociada, si ya está dibujada.
+
+```markdown
+## Estructura
+- fotograma de referencia: 1
+- guía: guias/espinas
+- apoyo fijo: base
+
+| Hueso | Padre | Pivote | Extremo | Capa |
+| --- | --- | --- | --- | --- |
+| base | — | (24, 58) | (24, 54) | soporte |
+| brazo inferior | base | (24, 54) | (12, 32) | brazo A |
+| brazo superior | brazo inferior | (12, 32) | (32, 18) | brazo B |
+| pantalla | brazo superior | (32, 18) | (37, 24) | luz |
+```
+
+Al girar el brazo inferior, se desplazarán el superior y la pantalla. La base permanecerá fija. Las poses posteriores conservarán la jerarquía y podrán variar los ángulos. Una obra sin articulaciones puede prescindir de esta sección.
 
 ## Ejemplo de maestro
+
+El siguiente personaje ilustra decisiones de un proyecto concreto. Los campos artísticos son opcionales.
 
 ```markdown
 # Zarek
@@ -32,7 +67,8 @@ Una excepción puntual solo afectará al trabajo solicitado. Para cambiar una re
 Espadachín de perfil. La bufanda siempre cae hacia atrás.
 
 ## Estilo
-Contorno de un píxel y sombras planas.
+- contorno: un píxel
+- sombras: planas
 
 ## Proporciones
 Altura de cuatro cabezas.
@@ -61,7 +97,7 @@ Altura de cuatro cabezas.
 Respiración suave mirando a la derecha.
 
 ## Estilo
-Luz desde arriba a la izquierda.
+- iluminación: desde arriba a la izquierda.
 
 ## Proporciones
 Pies en y=29. Pivote de cadera en (15, 20).

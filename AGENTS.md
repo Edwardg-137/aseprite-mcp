@@ -13,5 +13,8 @@ Lee [README.md](README.md) y [CONTRIBUTING.md](CONTRIBUTING.md). Si existe `plan
 
 - Un binario Rust, MCP por `stdio`. Reserva `stdout` para JSON-RPC y dirige los diagnósticos a `stderr`. Mantén `unsafe_code = "forbid"`.
 - Usa los contratos de [arquitectura](docs/arquitectura.md), [gemelos](docs/archivos-gemelos.md) y [comandos](docs/comandos.md). No introduzcas una interfaz web, un catálogo global de conocimiento ni un comando que encadene etapas.
+- Los siete prompts son independientes y generalistas. No impongas estética, orientación, paleta, resolución, anatomía, técnica, ritmo ni nivel de detalle. Respeta la solicitud, el gemelo y el maestro enlazado, en ese orden. Los valores predeterminados solo cubren necesidades técnicas.
+- Analiza el estilo de una referencia únicamente por solicitud explícita. Respeta los rasgos y el alcance autorizados. Guardar una regla en el gemelo o en el maestro requiere que el usuario lo pida.
+- `/espinas` puede iniciar una estructura jerárquica o incorporarla a un dibujo. `/acabado` actúa solo sobre el alcance elegido. Ambos son opcionales.
 - Centraliza toda escritura gestionada. Valida rutas, respalda antes de modificar, comprueba el resultado y evita sobrescribir cambios manuales. Las validaciones no escriben.
 - Al cerrar una fase, comprueba sus criterios, registra los límites conocidos y distingue las pruebas reales de las simuladas.

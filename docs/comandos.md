@@ -1,43 +1,65 @@
-# Seis comandos de pixel art
+# Siete comandos de pixel art
 
-El orden sugerido para una animación completa será `/boceto` → `/espinas` → `/validar` → `/poses` → `/transicion` → `/validar-animacion`. Para un dibujo estático bastará con llegar a `/validar`. Se podrá repetir, saltar o ejecutar cualquier comando sobre material existente.
+Cada comando se podrá usar por separado, repetir o saltar. La barra representa la invocación en el cliente. Los prompts MCP se registrarán sin ella. Al terminar, el modelo podrá sugerir otro paso y esperará a que lo solicites.
 
-Cada invocación terminará con su resultado y, cuando proceda, una sugerencia del siguiente paso. El servidor no lo ejecutará automáticamente. La barra representa la invocación desde el cliente. Los nombres de los prompts MCP se registrarán sin ella.
+## Elegir un recorrido
+
+| Quiero… | Recorrido posible |
+| --- | --- |
+| Diseñar una textura que se repita | `/boceto` → `/acabado` → `/validar` |
+| Construir una figura articulada desde cero | `/espinas` → `/boceto` → `/acabado` → `/validar` |
+| Animar un dibujo ya terminado | `/espinas` → `/poses` → `/transicion` → `/validar-animacion` |
+| Animar un destello sin huesos | `/poses` → `/transicion` → `/acabado` → `/validar-animacion` |
+| Revisar un trabajo existente | `/validar` o `/validar-animacion` |
+
+**Tú defines el estilo.** Los comandos respetarán la indicación actual, el gemelo y el archivo general enlazado. Todos los tamaños, vistas, tiempos y técnicas de esta guía pertenecen a los ejemplos. Podrás trabajar sin definir un estilo o delegar una decisión puntual. Para analizar una imagen como referencia de estilo tendrás que [pedirlo expresamente](archivos-gemelos.md#referencias-visuales).
 
 ## /boceto
 
-Define la silueta, la escala y las masas principales en una capa editable. Usa el lienzo existente o las dimensiones indicadas para uno nuevo. Conserva el trabajo previo y deja el acabado para después.
+Plantea la composición en una capa editable. Puede partir de una idea, un dibujo o una estructura. Según el encargo, trabaja con masas, líneas, espacios vacíos, grupos de píxeles, perspectiva o continuidad entre bordes. Respeta las dimensiones del trabajo existente. Si necesita crear un lienzo y falta una medida imprescindible, la solicitará.
 
-> `/boceto` Crea zarek-idle.aseprite de 32 × 32 px. Vista lateral, pies en la fila 29 y espacio libre para la espada.
+> `/boceto` Diseña una baldosa de 24 × 16 px que forme un río continuo al repetirla horizontalmente. Deja libre la orilla superior.
 
 ## /espinas
 
-Traza la línea de acción y el esqueleto guía. Marca articulaciones, apoyos y pivotes en una capa separada que pueda ocultarse. Adapta la estructura al sujeto. En una criatura con cola, por ejemplo, marca los segmentos de la cola y su unión con la pelvis.
+Crea un esqueleto desde cero o sobre un dibujo. Representa la línea de acción, una raíz, huesos emparentados, articulaciones, apoyos y pivotes según lo que deba moverse. Vincula las piezas identificadas y guarda la estructura en el gemelo. Al cambiar una pose, los descendientes acompañan a su padre alrededor del pivote correspondiente.
 
-> `/espinas` En el fotograma 1 marca columna, hombros, cadera, rodillas y pivote del arma. Conserva el pie de apoyo.
+La guía se podrá ocultar sin alterar el arte. En un dibujo de una sola capa se podrán marcar articulaciones sin recortarlo. La separación de piezas requerirá que la solicites.
+
+> `/espinas` Crea un lienzo de 48 × 64 px y construye el esqueleto de una lámpara con base fija, dos brazos y una pantalla articulada. Todavía no la dibujes.
+
+> `/espinas` Sobre mi criatura, marca la columna, los apoyos y una cadena para la cola. Respeta la postura actual.
+
+## /acabado
+
+Termina o retoca una región, una capa, un dibujo completo o una selección de fotogramas. Podrá limpiar líneas, ajustar grupos de píxeles, trabajar color, materiales, luz, sombras y texturas o preservar deliberadamente irregularidades. Aplica solo las técnicas elegidas para el trabajo. Conserva los pivotes, tiempos y zonas ajenas al encargo.
+
+> `/acabado` Ajusta solo las uniones de las baldosas. Conserva el tramado y los bordes irregulares. No añadas contornos.
+
+> `/acabado` En los fotogramas 2 a 5, termina los reflejos de la pantalla con la paleta del proyecto. Mantén intacta la base.
 
 ## /validar
 
-Inspecciona el dibujo frente al diseño. Comprueba límites, silueta, proporciones, paleta, píxeles aislados y coherencia de los pivotes disponibles. Separa los defectos medibles de las observaciones visuales. Devuelve ubicación, evidencia y corrección sugerida sin modificar archivos.
+Revisa el dibujo según el encargo. Distingue los datos medidos, los incumplimientos de reglas explícitas y las observaciones visuales. Puede revisar uniones, límites, colores, siluetas o pivotes según corresponda. Indica la ubicación, aporta evidencia y sugiere ajustes sin modificar archivos.
 
-> `/validar` Comprueba si la espada sale del lienzo y si el personaje respeta los seis colores del maestro.
+> `/validar` Comprueba si las baldosas encajan al repetirlas. Los puntos sueltos en el agua son reflejos intencionales.
 
 ## /poses
 
-Construye o ajusta las poses clave en los fotogramas elegidos. Mantiene los apoyos, los pivotes y el volumen del sujeto. Identifica las claves y su duración en el gemelo. Respeta los fotogramas ajenos al alcance pedido.
+Define los estados clave y su ritmo. Admite estructuras, poses manuales y formas sin articulaciones. Registra las claves, duraciones y restricciones acordadas en el gemelo. Deja libres los intermedios y protege los fotogramas ajenos al encargo.
 
-> `/poses` Prepara un ciclo de ocho fotogramas. Marca reposo en 1 e inhalación máxima en 5. Mantén los pies fijos.
+> `/poses` En ocho fotogramas de 100 ms, prepara la lámpara erguida en 1 e inclinada en 5. Mantén la base fija y deja que la pantalla siga al segundo brazo.
 
 ## /transicion
 
-Completa los intermedios entre claves existentes. Respeta los extremos, la trayectoria, la exposición y la cuadrícula de píxeles. Si faltan extremos o hay celdas ocupadas sin permiso para sustituirlas, indica cuáles y conserva el original.
+Completa los huecos entre claves existentes. Puede usar trayectorias, pausas, cambios de forma o redibujado según la intención. Preserva los extremos y el ritmo acordado. Si faltan claves o una celda ocupada o vinculada afectaría a trabajo fuera del encargo, se detiene antes de sobrescribirlo.
 
-> `/transicion` Completa 2–4 y 6–8. Regresa a la pose 1 sin repetirla al final.
+> `/transicion` Completa 2–4 y 6–8. Haz que la pantalla se retrase ligeramente al subir. Vuelve a la posición inicial sin duplicar el fotograma 1.
 
 ## /validar-animacion
 
-Revisa el rango o la etiqueta indicados. Compara fotogramas, duraciones, apoyos, saltos de posición, cambios de volumen y continuidad. Comprueba el paso del último al primero solo en ciclos. Informa los pares afectados y distingue una pausa intencional de una duplicación sospechosa. Es una operación de lectura.
+Revisa el rango, el sentido de reproducción, las duraciones y las transiciones efectivas. Comprueba los apoyos y pivotes cuando estén definidos. Distingue una pausa intencional de una posible duplicación y revisa el cierre según el tipo de ciclo. Informa los pares afectados sin corregirlos.
 
-> `/validar-animacion` Revisa el ciclo de reposo de 1 a 8. Señala deslizamientos de los pies y el cambio entre 8 y 1.
+> `/validar-animacion` Comprueba el ciclo de la lámpara, incluido el paso 8 → 1. Verifica la duración de 800 ms y si la base se desplaza.
 
-Las validaciones pueden trabajar sin gemelo. En ese caso indicarán qué reglas faltan y qué se ha podido medir. Consulta [cómo se resuelve el diseño](archivos-gemelos.md).
+Las dos validaciones son de solo lectura. Sin gemelo o maestro indicarán qué se puede medir y qué falta para emitir un juicio. Las ediciones devolverán el identificador del respaldo previo.

@@ -1,6 +1,8 @@
 # aseprite-mcp
 
-Servidor MCP en Rust para crear, inspeccionar y animar pixel art en Aseprite desde un IDE o una terminal.
+Servidor MCP en Rust para crear, inspeccionar y animar cualquier tipo de pixel art en Aseprite desde un IDE o una terminal. Servirá para ilustraciones, personajes, iconos, escenarios, mosaicos, efectos y obras abstractas, entre otros trabajos.
+
+**La dirección artística pertenece a cada proyecto.** El MCP no impondrá estética, orientación, perspectiva, resolución, paleta, proporciones ni nivel de detalle. Solo analizará el estilo de una imagen de referencia cuando lo pidas expresamente.
 
 **Estado actual · Planificación.** Este repositorio contiene el diseño de la primera versión, `v0.1.0`. Aún no hay código, instalador ni binarios disponibles.
 
@@ -8,15 +10,17 @@ Servidor MCP en Rust para crear, inspeccionar y animar pixel art en Aseprite des
 
 El cliente se comunicará con un único ejecutable por `stdio`. El servidor leerá los sprites en memoria y usará Aseprite en modo `--batch` para dibujar sobre capas y fotogramas editables.
 
-Cada sprite tendrá un archivo Markdown junto a él. Por ejemplo, `zarek-idle.design.md` guardará las decisiones de `zarek-idle.aseprite`. Podrá enlazar `master-zarek.design.md` para compartir la identidad y la paleta con otras animaciones.
+Cada sprite tendrá un archivo gemelo, por ejemplo `puerto.design.md` junto a `puerto.aseprite`. Podrás definir allí sus decisiones particulares y enlazar un archivo general opcional, como `master-archipielago.design.md`, para compartir el estilo con otros trabajos del proyecto.
 
 Antes de cada cambio gestionado, el servidor guardará en disco el estado anterior. Al revertir se recuperarán juntos el dibujo y su ficha. Una edición manual posterior quedará protegida.
 
-## Recorrido sugerido
+## Siete comandos independientes
 
-`/boceto` → `/espinas` → `/validar` → `/poses` → `/transicion` → `/validar-animacion`
+- **Ilustración o mosaico** — `/boceto` → `/acabado` → `/validar`.
+- **Animación articulada desde cero** — `/espinas` → `/boceto` → `/poses` → `/transicion` → `/acabado` → `/validar-animacion`.
+- **Dibujo existente** — podrás añadir huesos con `/espinas`, retocar un detalle con `/acabado` o ir directamente a una validación.
 
-Cada comando se invocará por separado. Para revisar un sprite existente se podrá empezar directamente por una validación.
+El orden es orientativo. Cada comando se invocará por separado. Las dos validaciones serán de solo lectura.
 
 - [Comandos y ejemplos](docs/comandos.md)
 - [Archivos gemelos, maestros y restauración](docs/archivos-gemelos.md)

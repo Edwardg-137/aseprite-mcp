@@ -9,6 +9,12 @@ Esta etapa define el contrato de `v0.1.0`. Los cambios actuales son documentales
 - Escribe en español la documentación, los comentarios, los diagnósticos y los comandos artísticos. Conserva en inglés los identificadores de Rust, las herramientas MCP y sus parámetros.
 - Guarda texto UTF-8 con finales LF. Conserva la licencia MIT, sus avisos y la autoría real de las contribuciones.
 
+## Criterio artístico
+
+El proyecto admite cualquier tipo de pixel art. Documenta cuándo resulta útil una técnica y cuándo conviene omitirla. Los ejemplos, las convenciones de un tutorial y las preferencias del autor no se convertirán en valores predeterminados ni en criterios universales de validación.
+
+Al cambiar un comando, comprueba dos proyectos con decisiones visuales opuestas y un caso sin estilo definido. Incluye una referencia adjunta sin petición de análisis y otra con una petición limitada a un rasgo. Comprueba que haya aislamiento entre proyectos y que el archivo general solo cambie por solicitud expresa.
+
 ## Revisión
 
 Revisa los enlaces relativos, los nombres de comandos y la coherencia de los ejemplos. Ejecuta `git diff --cached --check` antes de confirmar. Excluye planes internos, archivos de trabajo, respaldos, secretos y ajustes personales. Usa ejemplos sintéticos en las pruebas.
