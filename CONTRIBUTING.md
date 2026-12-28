@@ -1,6 +1,6 @@
 # Cómo contribuir
 
-Esta etapa define el contrato de `v0.1.0`. Los cambios actuales son documentales. Describe las funciones previstas en futuro y distingue las pruebas planificadas de las ejecutadas.
+El desarrollo de `v0.1.0` es incremental. Describe las funciones previstas en futuro y distingue las pruebas planificadas de las ejecutadas.
 
 ## Convenciones
 
@@ -19,7 +19,7 @@ Al cambiar un comando, comprueba dos proyectos con decisiones visuales opuestas 
 
 Revisa los enlaces relativos, los nombres de comandos y la coherencia de los ejemplos. Ejecuta `git diff --cached --check` antes de confirmar. Excluye planes internos, archivos de trabajo, respaldos, secretos y ajustes personales. Usa ejemplos sintéticos en las pruebas.
 
-Cuando exista el workspace de Rust, cada cambio de comportamiento incluirá una prueba y actualizará sus consumidores, esquemas y documentación. Se comprobará en Linux, Windows y macOS con Rust estable, edición 2024 y mínimo previsto 1.88.
+Cada cambio de comportamiento incluye una prueba y actualiza sus consumidores, esquemas y documentación. El workspace usa Rust estable, edición 2024 y mínimo 1.88. Comprueba los cambios en Linux, Windows y macOS según la disponibilidad de cada plataforma.
 
 ```sh
 cargo fmt --all -- --check
