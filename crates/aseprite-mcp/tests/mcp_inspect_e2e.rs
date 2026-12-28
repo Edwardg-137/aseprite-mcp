@@ -110,6 +110,8 @@ async fn catalog_and_inspection() {
         "read_design",
         "update_design",
         "list_snapshots",
+        "create_canvas",
+        "copy_sprite",
         "revert_snapshot",
     ]
     .into_iter()
@@ -121,13 +123,29 @@ async fn catalog_and_inspection() {
         let schema = serde_json::to_value(tool).unwrap();
         assert_eq!(
             schema["annotations"]["readOnlyHint"],
-            !matches!(tool.name.as_ref(), "update_design" | "revert_snapshot")
+            matches!(
+                tool.name.as_ref(),
+                "view_sprite"
+                    | "read_pixels"
+                    | "get_sprite_info"
+                    | "color_stats"
+                    | "lint_sprite"
+                    | "compare_frames"
+                    | "audit_animation"
+                    | "get_palette"
+                    | "generate_color_ramp"
+                    | "get_tilemap"
+                    | "list_slices"
+                    | "read_design"
+                    | "list_snapshots"
+            )
         );
         assert!(schema["inputSchema"]["properties"].is_object());
         assert!(
             schema["inputSchema"]["properties"]
                 .get("output_filename")
                 .is_none()
+                || tool.name == "copy_sprite"
         );
     }
 
@@ -349,13 +367,21 @@ async fn catalog_and_inspection() {
 }
 
 fn session(dir: &std::path::Path, run: impl FnOnce(&mut dyn FnMut(&str, Value) -> Value)) {
+    session_with(dir, "inexistente.exe", run)
+}
+
+fn session_with(
+    dir: &std::path::Path,
+    binary: &str,
+    run: impl FnOnce(&mut dyn FnMut(&str, Value) -> Value),
+) {
     use std::io::{BufRead, BufReader, Write};
     use std::process::{Command, Stdio};
     let bin = env!("CARGO_BIN_EXE_aseprite-mcp");
     let mut child = Command::new(bin)
         .current_dir(dir)
         .env("ASEPRITE_SNAPSHOT_LIMIT", "30")
-        .env("ASEPRITE_PATH", "inexistente.exe")
+        .env("ASEPRITE_PATH", binary)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -389,7 +415,7 @@ fn session(dir: &std::path::Path, run: impl FnOnce(&mut dyn FnMut(&str, Value) -
         &mut input,
         json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
     );
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 15);
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 17);
     let mut id = 2;
     run(&mut |name, args| {
         id += 1;
@@ -516,5 +542,62 @@ fn two_mcp_writers() {
         let steps = data(call("list_snapshots", json!({"filename":"par.design.md"})));
         assert_eq!(steps["snapshots"].as_array().unwrap().len(), 2);
         assert_eq!(steps["external_changes"], false);
+    });
+}
+
+#[test]
+fn unavailable_writer() {
+    let dir = tempfile::tempdir().unwrap();
+    session(dir.path(), |call| {
+        let result = call(
+            "create_canvas",
+            json!({"filename":"a.ase","width":2,"height":4}),
+        );
+        assert_eq!(result["isError"], true);
+        assert!(
+            result["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("ASEPRITE_PATH")
+        );
+        assert!(!dir.path().join("a.ase").exists());
+        assert!(!dir.path().join("a.design.md").exists());
+    })
+}
+
+#[test]
+#[ignore = "Requiere ASEPRITE_PATH real"]
+fn real_canvas() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::var("ASEPRITE_PATH").unwrap();
+    let file = "obra ñ.ase";
+    let md = dir.path().join("obra ñ.design.md");
+    let manual = "## Notas\r\n<!-- manual -->\r\n";
+    std::fs::write(&md, manual).unwrap();
+    let mut id = Value::Null;
+    session_with(dir.path(), &exe, |call| {
+        let args = json!({"filename":file,"width":48,"height":64});
+        id = data(call("create_canvas", args.clone()))["snapshot_id"].clone();
+        let text = std::fs::read_to_string(&md).unwrap();
+        assert!(
+            text.contains(manual) && text.contains("48 × 64") && text.contains("create_canvas")
+        );
+        assert_eq!(call("create_canvas", args)["isError"], true);
+        data(call(
+            "copy_sprite",
+            json!({"filename":file,"output_filename":"copia.aseprite"}),
+        ));
+        assert_eq!(
+            std::fs::read(dir.path().join(file)).unwrap(),
+            std::fs::read(dir.path().join("copia.aseprite")).unwrap()
+        );
+    });
+    session_with(dir.path(), &exe, |call| {
+        data(call(
+            "revert_snapshot",
+            json!({"filename":file,"snapshot_id":id,"confirm_removal":true}),
+        ));
+        assert_eq!(std::fs::read_to_string(&md).unwrap(), manual);
+        assert!(!dir.path().join(file).exists());
     });
 }

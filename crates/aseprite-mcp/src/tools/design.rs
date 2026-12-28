@@ -51,7 +51,7 @@ struct RevertSnapshot {
     confirm_removal: bool,
 }
 
-async fn run(
+pub(super) async fn run(
     task: impl FnOnce() -> Result<Value, Box<dyn std::error::Error + Send + Sync>> + Send + 'static,
 ) -> Result<CallToolResult, McpError> {
     match tokio::task::spawn_blocking(task).await {

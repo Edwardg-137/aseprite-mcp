@@ -19,7 +19,8 @@ impl Default for AsepriteMcpServer {
             tool_router: Self::inspect_router()
                 + Self::palette_router()
                 + Self::tiles_router()
-                + Self::design_router(),
+                + Self::design_router()
+                + Self::canvas_router(),
         }
     }
 }

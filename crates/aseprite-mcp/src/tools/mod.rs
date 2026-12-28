@@ -6,6 +6,7 @@ use rmcp::{
 };
 use serde::Serialize;
 
+mod canvas;
 mod design;
 mod inspect;
 mod palette;

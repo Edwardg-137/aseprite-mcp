@@ -199,3 +199,7 @@ La tabla de paleta se resuelve por uso. En el ejemplo, el trabajo añade brillo 
 Los respaldos persisten en `.aseprite-backups/<nombre>/<id>/`. Se conservan 30 estados confirmados por trabajo de forma predeterminada. La variable `ASEPRITE_SNAPSHOT_LIMIT` admite ajustar ese límite. El mínimo efectivo es uno. Los maestros tienen un historial propio.
 
 Si se interrumpe una sustitución, las consultas no reparan archivos. La próxima escritura gestionada intentará recuperar la pareja previa. Si encuentra contenido desconocido se detendrá sin sobrescribirlo. Consulta los [límites de la coordinación](arquitectura.md#escritura).
+
+## Copia y creación
+
+Un diseño escrito antes de crear un lienzo se conserva y se respalda. Una copia nueva hereda el texto del origen y adapta el campo de archivo. Si ya hay texto en destino se conserva ese documento y se rechazan incompatibilidades de campos, estructura o maestro. El maestro enlazado debe estar disponible con el mismo contenido desde la carpeta de destino. El servidor no copia ni modifica maestros automáticamente. El registro de copia identifica el archivo de procedencia.

@@ -4,7 +4,7 @@ Servidor MCP en Rust para crear, inspeccionar y animar cualquier tipo de pixel a
 
 **La dirección artística pertenece a cada proyecto.** El MCP no impondrá estética, orientación, perspectiva, resolución, paleta, proporciones ni nivel de detalle. Solo analizará el estilo de una imagen de referencia cuando lo pidas expresamente.
 
-**Estado actual · Desarrollo de v0.1.0.** El servidor ofrece 15 herramientas para inspeccionar sprites, gestionar diseños y recuperar versiones sin Aseprite instalado. La edición de píxeles y los siete comandos están previstos para fases posteriores.
+**Estado actual · Desarrollo de v0.1.0.** El servidor ofrece 17 herramientas. Las consultas, la copia exacta, los diseños y el historial funcionan sin Aseprite instalado. Para crear lienzos configura `ASEPRITE_PATH` con la ruta del ejecutable o incorpora Aseprite a `PATH` en el entorno del servidor.
 
 ## Probar el servidor local
 
@@ -24,11 +24,16 @@ En un cliente MCP con transporte `stdio`, usa la ruta absoluta a `target/release
 | Fotogramas y vínculos | `compare_frames`, `audit_animation` |
 | Mapas y pivotes | `get_tilemap`, `list_slices` |
 | Diseño del trabajo o del proyecto | `read_design`, `update_design` |
+| Lienzos | `create_canvas`, `copy_sprite` |
 | Historial persistente | `list_snapshots`, `revert_snapshot` |
 
 Por ejemplo, llama a `read_pixels` con `{"filename":"puerto.aseprite","frame":1,"region":"3,4","format":"rgba"}` para consultar un píxel. Las rutas relativas parten del directorio de trabajo del proceso. Se admiten archivos `.aseprite` y `.ase` sin segmentos `..`. Las vistas PNG vuelven al cliente en memoria. `view_sprite` rechaza `output_filename`.
 
 Para calcular una rampa indica `base_color`, `steps` (2 a 16), `hue_shift_degrees` y `lightness_range` (0 a 1). La herramienta conserva la saturación y el canal alfa del color base. El resultado no modifica ninguna paleta.
+
+## Edición
+
+`create_canvas` recibe por ejemplo `{"filename":"puerto.aseprite","width":48,"height":64}`. Para copiar sus bytes usa `copy_sprite` con `filename` y `output_filename`. Ambos requieren `overwrite: true` si ya existe el sprite de destino. Cada operación genera o actualiza el gemelo con los datos medidos, el registro y el identificador del respaldo.
 
 ## Diseños y respaldos
 
