@@ -1,0 +1,31 @@
+//! Servidor MCP de lectura de sprites.
+mod tools;
+
+use rmcp::{
+    ServerHandler,
+    handler::server::tool::ToolRouter,
+    model::{Implementation, ServerCapabilities, ServerConfig},
+    tool_handler,
+};
+
+#[derive(Clone)]
+pub struct AsepriteMcpServer {
+    tool_router: ToolRouter<Self>,
+}
+
+impl Default for AsepriteMcpServer {
+    fn default() -> Self {
+        Self {
+            tool_router: Self::inspect_router() + Self::palette_router() + Self::tiles_router(),
+        }
+    }
+}
+
+#[tool_handler(router = self.tool_router)]
+impl ServerHandler for AsepriteMcpServer {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("aseprite-mcp",env!("CARGO_PKG_VERSION")))
+            .with_instructions("Inspecciona sprites guardados en memoria. Coordenadas desde la esquina superior izquierda (0,0), fotogramas desde 1. Usa nombres o rutas de capa inequívocos. Los datos medidos se interpretan según el encargo. Analiza el estilo de referencias solo por petición explícita y dentro del alcance autorizado.")
+    }
+}

@@ -1,6 +1,6 @@
 # Arquitectura prevista para v0.1.0
 
-Un cliente MCP iniciará el ejecutable local. Las llamadas y respuestas irán por `stdio`, con JSON-RPC en `stdout` y registros en `stderr`. El servidor funcionará sin abrir ventanas ni escuchar puertos.
+Un cliente MCP inicia el ejecutable local. Las llamadas y respuestas van por `stdio`, con JSON-RPC en `stdout` y diagnósticos en `stderr`. El servidor funciona sin abrir ventanas ni escuchar puertos. La versión en desarrollo incluye `aseprite-mcp` y `aseprite-format`. El diagrama muestra también los dos módulos de escritura previstos.
 
 ```text
 IDE o terminal

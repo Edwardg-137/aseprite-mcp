@@ -4,13 +4,33 @@ Servidor MCP en Rust para crear, inspeccionar y animar cualquier tipo de pixel a
 
 **La dirección artística pertenece a cada proyecto.** El MCP no impondrá estética, orientación, perspectiva, resolución, paleta, proporciones ni nivel de detalle. Solo analizará el estilo de una imagen de referencia cuando lo pidas expresamente.
 
-**Estado actual · Desarrollo de v0.1.0.** La biblioteca `aseprite-format` lee y compone sprites en memoria, analiza píxeles y genera hojas de contacto PNG. Las pruebas usan datos sintéticos y funcionan sin Aseprite. El servidor MCP está previsto para la siguiente fase.
+**Estado actual · Desarrollo de v0.1.0.** El servidor MCP ofrece once consultas de solo lectura. Funciona sin Aseprite instalado. La edición, los archivos de diseño, los respaldos y los siete comandos están previstos para fases posteriores.
 
-Con Rust estable (mínimo 1.88), ejecuta `cargo test --workspace` desde la raíz del repositorio para comprobar el lector.
+## Probar el servidor local
+
+Con Rust estable (mínimo 1.88), ejecuta desde la raíz del repositorio
+
+```sh
+cargo test --workspace --locked
+cargo build --release --locked -p aseprite-mcp
+```
+
+En un cliente MCP con transporte `stdio`, usa la ruta absoluta a `target/release/aseprite-mcp` (en Windows, `target\release\aseprite-mcp.exe`) sin argumentos. El cliente inicia el proceso y envía las solicitudes JSON-RPC. La ayuda `--help` se imprime en la salida de diagnóstico.
+
+| Consulta | Herramientas disponibles |
+| --- | --- |
+| Capas, tiempos y píxeles | `get_sprite_info`, `read_pixels`, `view_sprite` |
+| Color y patrones de píxeles | `get_palette`, `color_stats`, `lint_sprite`, `generate_color_ramp` |
+| Fotogramas y vínculos | `compare_frames`, `audit_animation` |
+| Mapas y pivotes | `get_tilemap`, `list_slices` |
+
+Por ejemplo, llama a `read_pixels` con `{"filename":"puerto.aseprite","frame":1,"region":"3,4","format":"rgba"}` para consultar un píxel. Las rutas relativas parten del directorio de trabajo del proceso. Se admiten archivos `.aseprite` y `.ase` sin segmentos `..`. Las vistas PNG vuelven al cliente en memoria. `view_sprite` rechaza `output_filename`.
+
+Para calcular una rampa indica `base_color`, `steps` (2 a 16), `hue_shift_degrees` y `lightness_range` (0 a 1). La herramienta conserva la saturación y el canal alfa del color base. El resultado no modifica ninguna paleta.
 
 ## Cómo se trabajará
 
-El cliente se comunicará con un único ejecutable por `stdio`. El servidor leerá los sprites en memoria y usará Aseprite en modo `--batch` para dibujar sobre capas y fotogramas editables.
+El servidor lee los sprites guardados en memoria. Usará Aseprite en modo `--batch` para dibujar sobre capas y fotogramas editables.
 
 Cada sprite tendrá un archivo gemelo, por ejemplo `puerto.design.md` junto a `puerto.aseprite`. Podrás definir allí sus decisiones particulares y enlazar un archivo general opcional, como `master-archipielago.design.md`, para compartir el estilo con otros trabajos del proyecto.
 
