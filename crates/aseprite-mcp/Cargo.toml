@@ -1,6 +1,6 @@
 [package]
 name = "aseprite-mcp"
-description = "Servidor MCP para inspeccionar sprites y gestionar diseños de Aseprite por stdio"
+description = "Servidor MCP para inspeccionar y editar sprites y gestionar diseños de Aseprite por stdio"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

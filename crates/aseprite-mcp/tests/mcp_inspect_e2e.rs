@@ -104,6 +104,7 @@ async fn catalog_and_inspection() {
         "compare_frames",
         "audit_animation",
         "get_palette",
+        "run_lua_script",
         "set_palette",
         "quantize_palette",
         "replace_color",
@@ -448,7 +449,7 @@ fn session_with(
         &mut input,
         json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
     );
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 50);
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 51);
     let mut id = 2;
     run(&mut |name, args| {
         id += 1;
@@ -903,5 +904,59 @@ fn real_filters() {
             true
         );
         assert!(view() == before);
+    });
+}
+
+#[test]
+#[ignore = "Requiere ASEPRITE_PATH real"]
+fn real_control() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::var("ASEPRITE_PATH").unwrap();
+    session_with(dir.path(), &exe, |call| {
+        let mut edit = |name: &str, mut args: Value| {
+            args["filename"] = json!("a.aseprite");
+            let result = call(name, args);
+            assert_ne!(result["isError"], true, "{name} {result}");
+            data(result)
+        };
+        edit("create_canvas", json!({"width":48,"height":64}));
+        let file = dir.path().join("a.aseprite");
+        let pair = || {
+            (
+                std::fs::read(&file).unwrap(),
+                std::fs::read(file.with_extension("design.md")).unwrap(),
+            )
+        };
+        let initial = pair();
+        let report = edit(
+            "run_lua_script",
+            json!({"script":"spr.frames[1].duration=0.21\nprint('duración')"}),
+        );
+        assert_eq!(report["changed_pixels"], 0);
+        assert_eq!(report["structure_changed"], true);
+        assert_eq!(edit("get_sprite_info", json!({}))["durations_ms"][0], 210);
+        edit(
+            "revert_snapshot",
+            json!({"snapshot_id":report["snapshot_id"]}),
+        );
+        assert!(pair() == initial);
+        for script in [
+            "spr:saveAs(spr.filename)\nerror('fallo')",
+            "print('ERROR:cancelar')",
+            "print(string.rep('x',70000))",
+            "this is not Lua",
+            &"x".repeat(65537),
+        ] {
+            assert_eq!(
+                call(
+                    "run_lua_script",
+                    json!({"filename":"a.aseprite","script":script})
+                )["isError"],
+                true
+            );
+            assert!(pair() == initial);
+        }
+        let result = call("list_snapshots", json!({"filename":"a.aseprite"}));
+        assert_eq!(data(result)["snapshots"].as_array().unwrap().len(), 3);
     });
 }

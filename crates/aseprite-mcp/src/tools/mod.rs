@@ -7,6 +7,7 @@ use rmcp::{
 use serde::Serialize;
 
 mod canvas;
+mod control;
 mod design;
 mod draw;
 mod filters;

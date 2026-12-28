@@ -45,7 +45,7 @@ Las salidas PNG, GIF y hojas de sprites serán archivos derivados. Exportar deja
 
 - Se trabajará con archivos guardados. El servidor carece de acceso a cambios abiertos en el editor que aún no se hayan guardado.
 - Las operaciones que necesiten Aseprite buscan `ASEPRITE_PATH` o el ejecutable en `PATH`. La ausencia del binario afectará solo a esas llamadas.
-- Lua libre tendrá acceso a los recursos del proceso. Solo se usará con código de confianza. El respaldo cubrirá los destinos gestionados por el servidor. Los efectos externos de un script arbitrario quedan fuera de esa garantía.
+- Lua libre tiene acceso a los recursos del proceso y requiere código de confianza. No se admite ejecutar sin archivo. El respaldo cubre los destinos gestionados por el servidor. Los efectos externos de un script arbitrario quedan fuera de esa garantía.
 - Los prompts MCP serán independientes. El cliente determinará cómo mostrarlos y cómo invocarlos. Obtener sus instrucciones no modificará archivos.
 
 ### Ejecución por lotes

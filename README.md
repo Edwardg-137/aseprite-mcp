@@ -4,7 +4,7 @@ Servidor MCP en Rust para crear, inspeccionar y animar cualquier tipo de pixel a
 
 **La dirección artística pertenece a cada proyecto.** El MCP no impondrá estética, orientación, perspectiva, resolución, paleta, proporciones ni nivel de detalle. Solo analizará el estilo de una imagen de referencia cuando lo pidas expresamente.
 
-**Estado actual · Desarrollo de v0.1.0.** El servidor ofrece 50 herramientas. Las consultas, la copia exacta, los diseños y el historial funcionan sin Aseprite instalado. Para crear lienzos configura `ASEPRITE_PATH` con la ruta del ejecutable o incorpora Aseprite a `PATH` en el entorno del servidor.
+**Estado actual · Desarrollo de v0.1.0.** El servidor ofrece 51 herramientas. Las consultas, la copia exacta, los diseños y el historial funcionan sin Aseprite instalado. Para crear lienzos configura `ASEPRITE_PATH` con la ruta del ejecutable o incorpora Aseprite a `PATH` en el entorno del servidor.
 
 ## Probar el servidor local
 
@@ -29,6 +29,7 @@ En un cliente MCP con transporte `stdio`, usa la ruta absoluta a `target/release
 | Dibujo | `draw_pixels`, `draw_rows`, `draw_line`, `draw_path`, `draw_rect`, `draw_ellipse`, `draw_polygon`, `fill_area`, `draw_gradient`, `draw_iso_box`, `draw_text` |
 | Transformaciones | `move_region`, `copy_region`, `erase_region`, `flip`, `rotate`, `resize_canvas`, `crop_canvas` |
 | Paleta y filtros | `set_palette`, `quantize_palette`, `replace_color`, `outline`, `dither`, `adjust_color`, `apply_convolution` |
+| Lua de confianza | `run_lua_script` |
 | Historial persistente | `list_snapshots`, `revert_snapshot` |
 
 Por ejemplo, llama a `read_pixels` con `{"filename":"puerto.aseprite","frame":1,"region":"3,4","format":"rgba"}` para consultar un píxel. Las rutas relativas parten del directorio de trabajo del proceso. Se admiten archivos `.aseprite` y `.ase` sin segmentos `..`. Las vistas PNG vuelven al cliente en memoria. `view_sprite` rechaza `output_filename`.
@@ -46,6 +47,8 @@ Indica `layer` cuando haya varias capas de imagen. El primer `frame` es 1. Los c
 Para mover o copiar indica `x`, `y`, `width`, `height`, `dest_x` y `dest_y`. El destino conserva los píxeles bajo las transparencias. `flip` y `rotate` operan dentro de `region` o en el lienzo de la celda. Los giros de 90 y 270 grados necesitan una región cuadrada. `resize_canvas` escala el sprite completo y `crop_canvas` lo recorta. Ambos se detienen ante estructuras, slices, capas protegidas o mapas.
 
 `set_palette` recibe `colors` con hasta 256 colores explícitos. `confirm_global: true` autoriza un cambio de paleta indexada, una conversión de modo o una extracción global (`quantize_palette` con `action: "extract"` y `max_colors`). No se eligen paletas por defecto. `snap` aproxima los píxeles de la capa y región a la paleta actual. Los filtros locales conservan la paleta. Las convoluciones disponibles son `blur-3x3`, `sharpen-3x3`, `edges-find` y `misc-emboss`.
+
+**Lua libre tiene acceso al sistema.** Usa `run_lua_script` solo con código de confianza. Requiere `filename` de un sprite existente y `script` de hasta 65 536 bytes. `spr` y `app.activeSprite` apuntan a la copia temporal. El servidor la guarda al terminar. Los efectos externos, incluidos los accesos a rutas escritas dentro del código, quedan fuera del respaldo. No pases rutas de originales a Lua.
 
 ## Diseños y respaldos
 
