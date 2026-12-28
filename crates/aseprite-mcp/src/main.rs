@@ -8,7 +8,7 @@ async fn main() -> ExitCode {
     if let Some(arg) = std::env::args_os().nth(1) {
         if arg == "--help" || arg == "-h" {
             eprintln!(
-                "aseprite-mcp {} — servidor MCP de lectura por stdio. Iniciar sin argumentos.",
+                "aseprite-mcp {} — servidor MCP de inspección y diseño por stdio. Iniciar sin argumentos.",
                 env!("CARGO_PKG_VERSION")
             );
             return ExitCode::SUCCESS;

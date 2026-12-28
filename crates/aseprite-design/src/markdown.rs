@@ -260,7 +260,14 @@ impl Document<'_> {
         let mut new_sections = Vec::<&str>::new();
         let end = lines.len() + 1;
         let mut add = |section: &'static str, value: String| {
-            let at = self.sections.get(section).map_or(end, |s| s.end);
+            let at = self.sections.get(section).map_or(end, |s| {
+                if section == "Paleta"
+                    && let Some((i, _)) = s.lines.iter().rev().find(|(_, line)| row(line).is_some())
+                {
+                    return i + 1;
+                }
+                s.end
+            });
             let extra = additions.entry(at).or_default();
             if !self.sections.contains_key(section) && !new_sections.contains(&section) {
                 new_sections.push(section);

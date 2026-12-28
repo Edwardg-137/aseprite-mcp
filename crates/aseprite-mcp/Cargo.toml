@@ -1,12 +1,14 @@
 [package]
 name = "aseprite-mcp"
-description = "Servidor MCP para inspeccionar sprites de Aseprite por stdio"
+description = "Servidor MCP para inspeccionar sprites y gestionar diseños de Aseprite por stdio"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+aseprite-batch = { path = "../aseprite-batch" }
+aseprite-design = { path = "../aseprite-design" }
 aseprite-format = { path = "../aseprite-format" }
 base64 = "0.23"
 rmcp = { version = "3.13", default-features = false, features = ["server", "macros", "schemars", "transport-async-rw"] }
@@ -15,6 +17,7 @@ serde_json.workspace = true
 tokio = { version = "1.44", features = ["macros", "rt", "io-std"] }
 
 [dev-dependencies]
+tempfile = "3"
 rmcp = { version = "3.13", default-features = false, features = ["client"] }
 
 [lints]

@@ -45,7 +45,7 @@ fn public_examples_and_isolated_projects() {
 
 #[test]
 fn selective_edits_preserve_manual_content() {
-    let raw = "## Estilo\r\n- borde:  grueso  <!-- nota -->\r\n- valor: 0\r\n## Mis notas\r\n~~~md\r\n## Estilo\r\n~~~\r\n<!--\r\n## Trabajo\r\n-->\r\n## Paleta\r\n| Uso | Color |\r\n| --- | --- |\r\n| Sol | #000 |\r\n## Decisiones\r\n- anterior";
+    let raw = "## Estilo\r\n- borde:  grueso  <!-- nota -->\r\n- valor: 0\r\n## Mis notas\r\n~~~md\r\n## Estilo\r\n~~~\r\n<!--\r\n## Trabajo\r\n-->\r\n## Paleta\r\n| Uso | Color |\r\n| --- | --- |\r\n| Sol | #000 |\r\n\r\n## Decisiones\r\n- anterior";
     let doc = Document::parse(raw, false).unwrap();
     let changes:Changes=serde_json::from_value(json!({"style":{"borde":false},"palette":{"Sol":"#FFF","Luz":"#234"},"decision":"Cambio pedido"})).unwrap();
     let text = doc

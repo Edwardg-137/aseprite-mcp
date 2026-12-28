@@ -6,6 +6,7 @@ use rmcp::{
 };
 use serde::Serialize;
 
+mod design;
 mod inspect;
 mod palette;
 mod tiles;
@@ -27,6 +28,7 @@ fn read_sprite(filename: &str) -> Result<SpriteFile, String> {
             "No se encontró un archivo de sprite en '{filename}'"
         ));
     }
+    aseprite_batch::check_pending(path).map_err(|e| e.to_string())?;
     SpriteFile::from_path(path).map_err(|e| e.to_string())
 }
 

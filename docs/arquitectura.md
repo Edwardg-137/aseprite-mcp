@@ -35,7 +35,7 @@ Antes de intervenir guarda y comprueba la copia, escribe un manifiesto pendiente
 
 La coordinación cubre a los procesos que respetan estos bloqueos. Evita guardar simultáneamente desde un editor externo durante una sustitución. Las huellas permiten detectar corrupción accidental. El historial debe estar en una carpeta de confianza.
 
-El servidor resolverá el [diseño efectivo](archivos-gemelos.md). Usará el ejecutable de Aseprite para las operaciones de dibujo. La copia de un sprite y la restauración de archivos se podrán resolver directamente en disco.
+El servidor resuelve el [diseño efectivo](archivos-gemelos.md) en memoria y restaura los archivos directamente en disco. Usará el ejecutable de Aseprite para las operaciones de dibujo.
 
 La respuesta de una modificación incluirá los archivos afectados, el identificador del respaldo y el resultado. Se informarán los cambios de píxeles cuando sea posible. Un cambio de duración o de nombre de capa también cuenta aunque la imagen compuesta siga igual.
 

@@ -57,6 +57,23 @@ fn master_text(work: &Work, name: &str) -> Result<Option<String>> {
         .transpose()
 }
 
+/// Una inspección no debe presentar un resultado parcial como confirmado.
+pub fn check_pending(path: &Path) -> Result<()> {
+    let path = path.canonicalize()?;
+    if let (Some(dir), Some(stem)) = (path.parent(), path.file_stem())
+        && dir.join(paths::BACKUPS).join(stem).try_exists()?
+        && history(&Work::new(&path)?, false)?
+            .last()
+            .is_some_and(Snapshot::pending)
+    {
+        return Err(
+            "Operación pendiente de recuperación. Consulta list_snapshots antes de continuar"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 pub fn read_design(path: &Path, request: &Fields) -> Result<Value> {
     let work = Work::new(path)?;
     let steps = history(&work, false)?;

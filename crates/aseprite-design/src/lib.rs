@@ -139,7 +139,7 @@ pub fn sprite_state(sprite: &SpriteFile) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "{} × {} px · {} · capas [{}] · {} fotogramas · duración (ms) [{}] · etiquetas [{}]",
+        "{} × {} px · {} · capas [{}] · fotogramas [{}] · duración (ms) [{}] · etiquetas [{}]",
         sprite.width,
         sprite.height,
         sprite.color_mode.as_str(),

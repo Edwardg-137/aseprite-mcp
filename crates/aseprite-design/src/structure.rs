@@ -17,9 +17,11 @@ pub struct Bone {
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Structure {
+    #[schemars(range(min = 1))]
     pub frame: usize,
     pub guide: Option<String>,
     pub support: Option<String>,
+    #[schemars(length(min = 1))]
     pub bones: Vec<Bone>,
 }
 
@@ -111,6 +113,7 @@ impl Structure {
                 lines.push(format!("- {label}: {}", single(s)?));
             }
         }
+        lines.push(String::new());
         lines.push("| Hueso | Padre | Pivote | Extremo | Capa |".into());
         lines.push("| --- | --- | --- | --- | --- |".into());
         for b in &self.bones {

@@ -47,11 +47,14 @@ dependencies = [
 name = "aseprite-mcp"
 version = "0.1.0"
 dependencies = [
+ "aseprite-batch",
+ "aseprite-design",
  "aseprite-format",
  "base64",
  "rmcp",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 

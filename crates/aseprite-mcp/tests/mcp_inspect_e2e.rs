@@ -76,7 +76,7 @@ fn check_and_remove(path: &std::path::Path) {
 }
 
 #[tokio::test]
-async fn read_only_catalog() {
+async fn catalog_and_inspection() {
     let sprite_path = fixture();
     let sprite_str = sprite_path.to_string_lossy().to_string();
 
@@ -107,6 +107,10 @@ async fn read_only_catalog() {
         "generate_color_ramp",
         "get_tilemap",
         "list_slices",
+        "read_design",
+        "update_design",
+        "list_snapshots",
+        "revert_snapshot",
     ]
     .into_iter()
     .map(str::to_owned)
@@ -115,7 +119,10 @@ async fn read_only_catalog() {
     assert_eq!(tools.len(), expected.len());
     for tool in &tools {
         let schema = serde_json::to_value(tool).unwrap();
-        assert_eq!(schema["annotations"]["readOnlyHint"], true);
+        assert_eq!(
+            schema["annotations"]["readOnlyHint"],
+            !matches!(tool.name.as_ref(), "update_design" | "revert_snapshot")
+        );
         assert!(schema["inputSchema"]["properties"].is_object());
         assert!(
             schema["inputSchema"]["properties"]
@@ -341,14 +348,13 @@ async fn read_only_catalog() {
     check_and_remove(&sprite_path);
 }
 
-#[test]
-fn stdio_without_aseprite() {
+fn session(dir: &std::path::Path, run: impl FnOnce(&mut dyn FnMut(&str, Value) -> Value)) {
     use std::io::{BufRead, BufReader, Write};
     use std::process::{Command, Stdio};
-    let path = fixture();
     let bin = env!("CARGO_BIN_EXE_aseprite-mcp");
     let mut child = Command::new(bin)
-        .current_dir(path.parent().unwrap())
+        .current_dir(dir)
+        .env("ASEPRITE_SNAPSHOT_LIMIT", "30")
         .env("ASEPRITE_PATH", "inexistente.exe")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -383,30 +389,132 @@ fn stdio_without_aseprite() {
         &mut input,
         json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
     );
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 11);
-    for (id, filename) in [
-        (3, "../fuera.aseprite"),
-        (4, path.file_name().unwrap().to_str().unwrap()),
-    ] {
-        let result = request(
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 15);
+    let mut id = 2;
+    run(&mut |name, args| {
+        id += 1;
+        request(
             &mut input,
-            json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{
-                "name":"get_sprite_info","arguments":{"filename":filename}
-            }}),
-        );
-        if id == 3 {
-            assert_eq!(result["isError"], true);
-        } else {
-            let data: Value =
-                serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
-            assert_eq!(data["durations_ms"], json!([110, 90]));
-        }
-    }
+            json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":args}}),
+        )
+    });
     drop(input);
     assert!(child.wait().unwrap().success());
     assert!(output.next().is_none());
-    let help = Command::new(bin).arg("--help").output().unwrap();
+}
+
+fn data(result: Value) -> Value {
+    assert_ne!(result["isError"], true, "{result}");
+    serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
+#[test]
+fn stdio_without_aseprite() {
+    let path = fixture();
+    session(path.parent().unwrap(), |call| {
+        assert_eq!(
+            call("get_sprite_info", json!({"filename":"../fuera.aseprite"}))["isError"],
+            true
+        );
+        let info = data(call(
+            "get_sprite_info",
+            json!({"filename":path.file_name().unwrap().to_str().unwrap()}),
+        ));
+        assert_eq!(info["durations_ms"], json!([110, 90]));
+    });
+    let help = std::process::Command::new(env!("CARGO_BIN_EXE_aseprite-mcp"))
+        .arg("--help")
+        .output()
+        .unwrap();
     assert!(help.status.success() && help.stdout.is_empty());
     assert!(String::from_utf8(help.stderr).unwrap().contains("stdio"));
     check_and_remove(&path);
+}
+
+#[test]
+fn design_survives_process_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let filename = "objeto.v2.aseprite";
+    let twin = tmp.path().join("objeto.v2.design.md");
+    let sprite = tmp.path().join(filename);
+    let bytes = build_fixture_sprite();
+    std::fs::write(&sprite, &bytes).unwrap();
+    let mut id = Value::Null;
+    session(tmp.path(), |call| {
+        assert_eq!(
+            data(call("read_design", json!({"filename":filename})))["exists"],
+            false
+        );
+        assert!(!twin.exists());
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 1);
+        let update = data(call(
+            "update_design",
+            json!({"filename":filename,"changes":{"style":{"contorno":false},"decision":"Conservar el grano"}}),
+        ));
+        id = update["snapshot_id"].clone();
+        assert!(id.is_string());
+    });
+    let original = std::fs::read(&twin).unwrap();
+    let mut reverse = Value::Null;
+    session(tmp.path(), |call| {
+        let info = data(call(
+            "read_design",
+            json!({"filename":filename,"request":{"style":{"contorno":0}}}),
+        ));
+        assert_eq!(
+            info["effective"]["style.contorno"],
+            json!({"value":0,"source":"request"})
+        );
+        assert_eq!(std::fs::read(&twin).unwrap(), original);
+        let steps = data(call("list_snapshots", json!({"filename":filename})));
+        assert_eq!(steps["snapshots"][0]["id"], id);
+        let args = json!({"filename":filename,"snapshot_id":id});
+        assert_eq!(call("revert_snapshot", args.clone())["isError"], true);
+        assert_eq!(std::fs::read(&twin).unwrap(), original);
+        let restored = data(call(
+            "revert_snapshot",
+            json!({"filename":filename,"snapshot_id":id,"confirm_removal":true}),
+        ));
+        assert_eq!(restored["restored_id"], id);
+        reverse = restored["snapshot_id"].clone();
+        assert!(!twin.exists());
+    });
+    session(tmp.path(), |call| {
+        data(call(
+            "revert_snapshot",
+            json!({"filename":filename,"snapshot_id":reverse}),
+        ));
+        assert_eq!(std::fs::read(&twin).unwrap(), original);
+        std::fs::write(&twin, "edición externa").unwrap();
+        let conflict = call(
+            "revert_snapshot",
+            json!({"filename":filename,"snapshot_id":id,"confirm_removal":true}),
+        );
+        assert_eq!(conflict["isError"], true);
+        assert_eq!(std::fs::read_to_string(&twin).unwrap(), "edición externa");
+    });
+    assert_eq!(std::fs::read(sprite).unwrap(), bytes);
+}
+
+#[test]
+fn two_mcp_writers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let directory = tmp.path();
+    let barrier = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        for name in ["uno", "dos"] {
+            let start = &barrier;
+            scope.spawn(move||session(directory,|call|{
+                start.wait();
+                data(call("update_design",json!({"filename":"par.design.md","changes":{"decision":name,"style":{(name):true}}})));
+            }));
+        }
+    });
+    session(directory, |call| {
+        let report = data(call("read_design", json!({"filename":"par.design.md"})));
+        assert_eq!(report["fields"]["style"], json!({"uno":true,"dos":true}));
+        let steps = data(call("list_snapshots", json!({"filename":"par.design.md"})));
+        assert_eq!(steps["snapshots"].as_array().unwrap().len(), 2);
+        assert_eq!(steps["external_changes"], false);
+    });
 }

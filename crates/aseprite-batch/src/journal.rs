@@ -462,6 +462,7 @@ mod tests {
             let mixed = capture(&w, &w.dir)?;
             assert_eq!(mixed["a.aseprite"], after["a.aseprite"]);
             assert_eq!(mixed[&w.design], before[&w.design]);
+            assert!(crate::check_pending(&path).is_err());
             let report = list_snapshots(&path)?;
             assert_eq!(report["snapshots"].as_array().unwrap().len(), 1);
             assert!(report["pending"].is_string());

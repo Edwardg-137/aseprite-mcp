@@ -4,7 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read};
 use std::path::{Component, Path, PathBuf};
 
-const BACKUPS: &str = ".aseprite-backups";
+pub(crate) const BACKUPS: &str = ".aseprite-backups";
 pub(crate) const MAX_TEXT: u64 = 8 * 1024 * 1024;
 
 #[derive(Debug)]
