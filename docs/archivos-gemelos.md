@@ -12,6 +12,10 @@ personajes/
 └── .aseprite-backups/
 ```
 
+## Formato admitido
+
+La biblioteca `aseprite-design` interpreta los encabezados de nivel dos y las tablas de los ejemplos. Conserva las secciones desconocidas, los comentarios y los bloques de código delimitados por tres o más acentos graves o virgulillas. Los nombres de los rasgos y de los usos de color distinguen mayúsculas. Las entradas duplicadas en una misma sección son ambiguas. La edición se detiene si encuentra un conflicto.
+
 ## Qué prevalece
 
 Para cada decisión artística se aplicará el primer valor definido en este orden.

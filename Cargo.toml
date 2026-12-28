@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/aseprite-format", "crates/aseprite-mcp"]
+members = ["crates/aseprite-format", "crates/aseprite-design", "crates/aseprite-mcp"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ license = "MIT"
 flate2 = "1.1"
 image = { version = "0.25", default-features = false, features = ["png"] }
 serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
 thiserror = "2.0"
 
 [workspace.lints.rust]
