@@ -354,8 +354,14 @@ impl SpriteFile {
                             child_level,
                             flags: LayerFlags::from_bits(flags_bits),
                             kind,
-                            blend_mode: BlendMode::from_raw(blend_raw),
-                            opacity: if layer_opacity_valid {
+                            blend_mode: if kind == LayerKind::Group && header_flags & 2 == 0 {
+                                BlendMode::Normal
+                            } else {
+                                BlendMode::from_raw(blend_raw)
+                            },
+                            opacity: if layer_opacity_valid
+                                && (kind != LayerKind::Group || header_flags & 2 != 0)
+                            {
                                 raw_opacity
                             } else {
                                 255

@@ -116,3 +116,18 @@ fn timeline_and_unique_layer_paths() {
     assert_eq!(audit.cels[4].cels[0].linked_frame, None);
     assert_eq!(audit.cels[7].cels[0].linked_frame, Some(5));
 }
+
+#[test]
+fn group_opacity_requires_header_flag() {
+    let mut b = SpriteBuilder::new(1, 1, ColorMode::Rgba);
+    b.add_layer(LayerSpec::group("Guías").with_opacity(0));
+    let l = b.add_layer(LayerSpec::image("Cola").with_child_level(1));
+    let f = b.add_frame(100);
+    b.add_compressed_cel(f, l, 0, 0, 1, 1, 255, 0, &[255; 4]);
+    let mut bytes = b.build();
+    for (flags, a) in [(1, 255), (3, 0)] {
+        bytes[14] = flags;
+        let sprite = SpriteFile::from_bytes(&bytes).unwrap();
+        assert_eq!(sprite.render_frame(1, None).unwrap().get(0, 0).a, a);
+    }
+}

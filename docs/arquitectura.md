@@ -17,7 +17,7 @@ La biblioteca `aseprite-format` lee los bytes de archivos `.aseprite` y `.ase`. 
 
 Las coordenadas se miden desde la esquina superior izquierda, con origen `(0, 0)`. Los fotogramas empiezan en 1. Una capa se identifica por nombre o por su ruta, por ejemplo `personaje/torso`. Una selección ambigua se rechaza.
 
-El lector admite hasta 256 MiB de archivo, 256 MiB para datos de imagen decodificados y rutas de capas, 16 777 216 píxeles de lienzo y 64 niveles de anidación. Cada hoja de contacto reúne hasta 16 fotogramas y 67 108 864 píxeles de origen. Estos límites de procesamiento no determinan las dimensiones del arte. La composición usa la última paleta leída y solo carga mosaicos incrustados. No se ha comprobado la fidelidad de todas las mezclas con el editor.
+El lector admite hasta 256 MiB de archivo, 256 MiB para datos de imagen decodificados y rutas de capas, 16 777 216 píxeles de lienzo y 64 niveles de anidación. Cada hoja de contacto reúne hasta 16 fotogramas y 67 108 864 píxeles de origen. Estos límites de procesamiento no determinan las dimensiones del arte. El lector solo aplica mezcla y opacidad propias del grupo cuando la cabecera las habilita. La composición usa la última paleta leída y solo carga mosaicos incrustados. No se ha comprobado la fidelidad de todas las mezclas con el editor.
 
 ## Decisiones artísticas y herramientas
 
