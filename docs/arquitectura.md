@@ -44,6 +44,10 @@ Las salidas PNG, GIF y hojas de sprites serán archivos derivados. Exportar deja
 ## Límites
 
 - Se trabajará con archivos guardados. El servidor carece de acceso a cambios abiertos en el editor que aún no se hayan guardado.
-- Las operaciones que necesiten Aseprite buscarán `ASEPRITE_PATH` o el ejecutable en `PATH`. La ausencia del binario afectará solo a esas llamadas.
+- Las operaciones que necesiten Aseprite buscan `ASEPRITE_PATH` o el ejecutable en `PATH`. La ausencia del binario afectará solo a esas llamadas.
 - Lua libre tendrá acceso a los recursos del proceso. Solo se usará con código de confianza. El respaldo cubrirá los destinos gestionados por el servidor. Los efectos externos de un script arbitrario quedan fuera de esa garantía.
 - Los prompts MCP serán independientes. El cliente determinará cómo mostrarlos y cómo invocarlos. Obtener sus instrucciones no modificará archivos.
+
+### Ejecución por lotes
+
+El ejecutor inicia Aseprite con `--batch` y `--script` en una carpeta temporal exclusiva. El proceso solo recibe nombres internos. El límite de `ASEPRITE_TIMEOUT_SECONDS` es de 60 segundos por defecto y admite fracciones. Se exige una confirmación del script y un archivo de salida nuevo. Un código fallido, una línea que comienza con `ERROR:` o más de 65 536 bytes en cualquiera de los dos canales cancela la operación.

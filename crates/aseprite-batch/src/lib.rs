@@ -2,6 +2,7 @@
 
 mod journal;
 mod paths;
+pub mod runner;
 
 use aseprite_design::{Changes, Document, Fields, resolve};
 use aseprite_format::SpriteFile;
