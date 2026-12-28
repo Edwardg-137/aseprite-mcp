@@ -154,7 +154,35 @@ impl Snapshot {
     }
 }
 
+// Cuando se revierte una creación pueden faltar a la vez el sprite y la ficha.
+pub(crate) fn previous_sprite(work: &Work) -> Result<Option<String>> {
+    let Some(step) = manifests(work)?.pop() else {
+        return Ok(None);
+    };
+    Ok(step.before.into_keys().find(|name| {
+        name.rsplit_once('.').is_some_and(|(stem, ext)| {
+            stem == work.stem
+                && (ext.eq_ignore_ascii_case("ase") || ext.eq_ignore_ascii_case("aseprite"))
+        })
+    }))
+}
+
 pub(crate) fn history(work: &Work, verify: bool) -> Result<Vec<Snapshot>> {
+    let steps = manifests(work)?;
+    for snapshot in &steps {
+        if [&snapshot.before, &snapshot.after].iter().any(|v| {
+            v.len() != work.names().count() || !work.names().all(|name| v.contains_key(name))
+        }) {
+            return Err("Destinos de respaldo incompatibles con este trabajo".into());
+        }
+        if verify {
+            snapshot.prior(work)?;
+        }
+    }
+    Ok(steps)
+}
+
+fn manifests(work: &Work) -> Result<Vec<Snapshot>> {
     let dir = work.history()?;
     let mut steps = vec![];
     if !check_path(&dir, true)? {
@@ -180,17 +208,11 @@ pub(crate) fn history(work: &Work, verify: bool) -> Result<Vec<Snapshot>> {
         if checksum != digest(&serde_json::to_vec(&snapshot)?)
             || snapshot.id != id
             || snapshot.work != work.stem
-            || [&snapshot.before, &snapshot.after].iter().any(|v| {
-                v.len() != work.names().count() || !work.names().all(|name| v.contains_key(name))
-            })
         {
             return Err("Manifiesto alterado o de otro trabajo".into());
         }
         if snapshot.status == Status::Cancelled {
             continue;
-        }
-        if verify {
-            snapshot.prior(work)?;
         }
         steps.push(snapshot);
     }

@@ -151,25 +151,31 @@ impl Work {
             }
         } else if design_stem.is_none() {
             sprite = Some(name.to_owned());
-        } else if sprite.is_none() {
+        }
+        let mut work = Self {
+            dir,
+            stem: stem.into(),
+            sprite,
+            design,
+        };
+        if !master && work.sprite.is_none() {
+            if let Some(name) = crate::journal::previous_sprite(&work)? {
+                work.sprite = Some(name);
+                return Ok(work);
+            }
             let short = format!("{stem}.ase");
-            let linked = read(&dir.join(&design), MAX_TEXT)?.and_then(|data| {
+            let linked = read(&work.dir.join(&work.design), MAX_TEXT)?.and_then(|data| {
                 aseprite_design::Document::parse(std::str::from_utf8(&data).ok()?, false)
                     .ok()?
                     .filename
             });
-            sprite = Some(if linked.as_deref() == Some(short.as_str()) {
+            work.sprite = Some(if linked.as_deref() == Some(short.as_str()) {
                 short
             } else {
                 format!("{stem}.aseprite")
             });
         }
-        Ok(Self {
-            dir,
-            stem: stem.into(),
-            sprite,
-            design,
-        })
+        Ok(work)
     }
 
     pub fn master(&self, name: &str) -> Result<Work> {

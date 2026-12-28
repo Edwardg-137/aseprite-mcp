@@ -206,4 +206,14 @@ fn draft_for_missing_short_extension() {
         "prueba.v1.ase"
     );
     assert!(!path.exists());
+    let steps = list_snapshots(&twin).unwrap();
+    let undone =
+        revert_snapshot(&twin, steps["snapshots"][0]["id"].as_str().unwrap(), true).unwrap();
+    assert!(!twin.exists());
+    assert_eq!(
+        list_snapshots(&twin).unwrap()["snapshots"][0]["id"],
+        undone["snapshot_id"]
+    );
+    revert_snapshot(&twin, undone["snapshot_id"].as_str().unwrap(), false).unwrap();
+    assert!(twin.exists());
 }
