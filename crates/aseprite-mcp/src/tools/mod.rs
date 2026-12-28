@@ -8,6 +8,7 @@ use serde::Serialize;
 
 mod canvas;
 mod design;
+mod draw;
 mod inspect;
 mod layers;
 mod palette;

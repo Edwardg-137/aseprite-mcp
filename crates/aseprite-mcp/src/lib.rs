@@ -21,6 +21,7 @@ impl Default for AsepriteMcpServer {
                 + Self::tiles_router()
                 + Self::design_router()
                 + Self::canvas_router()
+                + Self::draw_router()
                 + Self::layers_router(),
         }
     }

@@ -104,6 +104,17 @@ async fn catalog_and_inspection() {
         "compare_frames",
         "audit_animation",
         "get_palette",
+        "draw_pixels",
+        "draw_rows",
+        "draw_line",
+        "draw_path",
+        "draw_rect",
+        "draw_ellipse",
+        "draw_polygon",
+        "fill_area",
+        "draw_gradient",
+        "draw_iso_box",
+        "draw_text",
         "add_layer",
         "add_group",
         "delete_layer",
@@ -423,7 +434,7 @@ fn session_with(
         &mut input,
         json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
     );
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 25);
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 36);
     let mut id = 2;
     run(&mut |name, args| {
         id += 1;
@@ -652,5 +663,91 @@ fn real_layers() {
             )["isError"],
             true
         );
+    });
+}
+
+#[test]
+#[ignore = "Requiere ASEPRITE_PATH real"]
+fn real_draw() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::var("ASEPRITE_PATH").unwrap();
+    session_with(dir.path(), &exe, |call| {
+        let mut edit = |name: &str, mut args: Value| {
+            args["filename"] = json!("a.aseprite");
+            let result = call(name, args);
+            assert_ne!(result["isError"], true, "{name} {result}");
+            data(result)
+        };
+        edit("create_canvas", json!({"width":48,"height":64}));
+        let file = dir.path().join("a.aseprite");
+        let view = || {
+            aseprite_format::SpriteFile::from_path(&file)
+                .unwrap()
+                .render_frame(1, None)
+                .unwrap()
+        };
+        let r = edit(
+            "draw_pixels",
+            json!({"pixels":[{"x":2,"y":2,"color":"#f00"}]}),
+        );
+        assert_eq!(r["changed_pixels"], 1);
+        assert_eq!(view().get(2, 2).r, 255);
+        edit(
+            "draw_rows",
+            json!({"rows":["aa","a."],"legend":{"a":"#f0f"},"x":2,"y":4}),
+        );
+        edit(
+            "draw_rect",
+            json!({"x":8,"y":2,"width":8,"height":8,"color":"#abc","fill":false}),
+        );
+        let fill = edit("fill_area", json!({"x":9,"y":3,"color":"#123"}));
+        assert_eq!(fill["changed_pixels"], 36);
+        edit(
+            "draw_ellipse",
+            json!({"center_x":20,"center_y":20,"radius_x":4,"radius_y":7,"fill":true,"color":"#123456"}),
+        );
+        edit(
+            "draw_polygon",
+            json!({"points":[{"x":3,"y":10},{"x":7,"y":15},{"x":1,"y":15}],"color":"#abc","fill":true}),
+        );
+        edit(
+            "draw_gradient",
+            json!({"x":1,"y":30,"width":25,"height":3,"color_start":"#fff","color_end":"#000","horizontal":true}),
+        );
+        assert_eq!(view().get(13, 31).r, 128);
+        edit(
+            "draw_iso_box",
+            json!({"x":20,"y":42,"z":0,"w":4,"d":4,"h":4,"top":"#fff","left":"#aaa","right":"#777"}),
+        );
+        edit(
+            "draw_text",
+            json!({"x":1,"y":53,"text":"ABC","color":"#abcdef","scale":1}),
+        );
+        let art = view();
+        edit("add_group", json!({"group_name":"Guías"}));
+        edit("add_layer", json!({"layer_name":"Cola","group":"Guías"}));
+        edit(
+            "draw_path",
+            json!({"layer":"Guías/Cola","points":[{"x":3,"y":2},{"x":3,"y":5},{"x":8,"y":6}],"color":"#0FF","thickness":1}),
+        );
+        assert!(view() != art);
+        edit(
+            "draw_line",
+            json!({"layer":"Cola","x1":3,"y1":2,"x2":9,"y2":3,"color":"#0FF","thickness":1}),
+        );
+        edit("set_layer_props", json!({"layer":"Guías","visible":false}));
+        assert!(view() == art);
+        edit(
+            "update_design",
+            json!({"changes":{"structure":{"guide":"Guías/Cola","frame":1,"bones":[{"name":"base","pivot":[3,2],"end":[3,5]},{"name":"punta","parent":"base","pivot":[3,5],"end":[8,6]}]}}}),
+        );
+        assert_eq!(
+            call(
+                "delete_layer",
+                json!({"filename":"a.aseprite","layer":"Cola"})
+            )["isError"],
+            true
+        );
+        assert!(view() == art);
     });
 }

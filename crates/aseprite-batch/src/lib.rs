@@ -4,6 +4,7 @@ mod diff;
 mod engine;
 mod journal;
 mod paths;
+mod pixel_font;
 mod runner;
 pub use engine::{copy_sprite, edit, managed};
 pub use runner::quote;

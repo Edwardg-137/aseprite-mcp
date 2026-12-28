@@ -188,6 +188,22 @@ pub fn managed(path: &Path, tool: &str, mut p: Value) -> Result<Value> {
     recover(&work)?;
     let files = capture(&work, &work.dir)?;
     let s = sprite(&work, &files)?.ok_or("No existe el archivo")?;
+    if p.get("frame").is_some() {
+        if p["frame"].is_null() {
+            p["frame"] = json!(1);
+        }
+        if p["layer"].is_null() {
+            let mut images = s
+                .layers
+                .iter()
+                .filter(|l| l.kind == aseprite_format::LayerKind::Image && !l.flags.reference);
+            let layer = images.next().ok_or("Falta una capa de imagen")?;
+            if images.next().is_some() {
+                return Err("Indica una capa de imagen inequívoca".into());
+            }
+            p["layer"] = json!(layer.full_path);
+        }
+    }
     for field in ["layer", "group", "parent_group", "target_layer"] {
         if let Some(name) = p[field]
             .as_str()
@@ -225,10 +241,23 @@ pub fn managed(path: &Path, tool: &str, mut p: Value) -> Result<Value> {
     .map(|k| format!("{k}={}", p[*k]))
     .collect::<Vec<_>>()
     .join(" ");
+    if tool == "draw_text" {
+        let text = p["text"].as_str().ok_or("Falta texto")?;
+        let glyphs = text
+            .chars()
+            .map(crate::pixel_font::glyph)
+            .collect::<Option<Vec<_>>>()
+            .ok_or("Se requiere texto ASCII imprimible")?;
+        p["glyphs"] = json!(glyphs);
+    }
     let common = include_str!("lua/common.lua");
     let body = match tool {
         "add_group" | "add_layer" | "delete_layer" | "rename_layer" | "duplicate_layer"
         | "reorder_layer" | "set_layer_props" | "merge_layers" => include_str!("lua/layers.lua"),
+        "draw_pixels" | "draw_rows" | "draw_line" | "draw_path" | "draw_rect" | "draw_ellipse"
+        | "draw_polygon" | "fill_area" | "draw_gradient" | "draw_iso_box" | "draw_text" => {
+            concat!(include_str!("lua/pixels.lua"), include_str!("lua/draw.lua"))
+        }
         _ => return Err("Herramienta desconocida".into()),
     };
     let script = format!(
