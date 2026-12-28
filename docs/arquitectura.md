@@ -35,9 +35,9 @@ Antes de intervenir guarda y comprueba la copia, escribe un manifiesto pendiente
 
 La coordinación cubre a los procesos que respetan estos bloqueos. Evita guardar simultáneamente desde un editor externo durante una sustitución. Las huellas permiten detectar corrupción accidental. El historial debe estar en una carpeta de confianza.
 
-El servidor resuelve el [diseño efectivo](archivos-gemelos.md) en memoria y restaura los archivos directamente en disco. Usará el ejecutable de Aseprite para las operaciones de dibujo.
+El servidor resuelve el [diseño efectivo](archivos-gemelos.md) en memoria y restaura los archivos directamente en disco. Usa el ejecutable de Aseprite para las operaciones de dibujo.
 
-La respuesta de una modificación incluirá los archivos afectados, el identificador del respaldo y el resultado. Se informarán los cambios de píxeles cuando sea posible. Un cambio de duración o de nombre de capa también cuenta aunque la imagen compuesta siga igual.
+La respuesta de una modificación incluye los archivos afectados, el identificador del respaldo y el resultado. Las ediciones de sprites devuelven el recuento y la caja de diferencias de la composición en todos los fotogramas. Una franja añadida o recortada cuenta completa. Un lienzo nuevo se compara con transparencia. Un cambio de duración o de nombre de capa también cuenta aunque la imagen compuesta siga igual.
 
 Las salidas PNG, GIF y hojas de sprites serán archivos derivados. Exportar dejará intactos el original y su gemelo. Se comprobarán los destinos antes de escribir para evitar sustituir los originales.
 
@@ -51,3 +51,5 @@ Las salidas PNG, GIF y hojas de sprites serán archivos derivados. Exportar deja
 ### Ejecución por lotes
 
 El ejecutor inicia Aseprite con `--batch` y `--script` en una carpeta temporal exclusiva. El proceso solo recibe nombres internos. El límite de `ASEPRITE_TIMEOUT_SECONDS` es de 60 segundos por defecto y admite fracciones. Se exige una confirmación del script y un archivo de salida nuevo. Un código fallido, una línea que comienza con `ERROR:` o más de 65 536 bytes en cualquiera de los dos canales cancela la operación.
+
+La primera versión del manifiesto pendiente tiene `after` vacío. En ese estado aún no se inició la publicación y la recuperación puede cancelar sin tocar los archivos. Tras validar el resultado y el gemelo se vuelve a verificar el respaldo y se incorporan las huellas de salida antes de sustituir el primer archivo.

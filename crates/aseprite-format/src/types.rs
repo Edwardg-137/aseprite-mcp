@@ -384,7 +384,7 @@ pub struct UserData {
 }
 
 /// Capa decodificada del sprite.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Layer {
     pub index: usize,
     pub name: String,

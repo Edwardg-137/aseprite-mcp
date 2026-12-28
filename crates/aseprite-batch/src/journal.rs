@@ -170,9 +170,12 @@ pub(crate) fn previous_sprite(work: &Work) -> Result<Option<String>> {
 pub(crate) fn history(work: &Work, verify: bool) -> Result<Vec<Snapshot>> {
     let steps = manifests(work)?;
     for snapshot in &steps {
-        if [&snapshot.before, &snapshot.after].iter().any(|v| {
-            v.len() != work.names().count() || !work.names().all(|name| v.contains_key(name))
-        }) {
+        let valid = |v: &Versions| {
+            v.len() == work.names().count() && work.names().all(|name| v.contains_key(name))
+        };
+        if !valid(&snapshot.before)
+            || !(valid(&snapshot.after) || snapshot.pending() && snapshot.after.is_empty())
+        {
             return Err("Destinos de respaldo incompatibles con este trabajo".into());
         }
         if verify {
@@ -274,6 +277,9 @@ fn publish(
 }
 
 fn rollback(work: &Work, step: &mut Snapshot) -> Result<()> {
+    if step.after.is_empty() {
+        return cancel(work, step);
+    }
     let current = capture(work, &work.dir)?;
     for (name, v) in versions(&current) {
         if v != step.before[&name] && v != step.after[&name] {
@@ -285,6 +291,10 @@ fn rollback(work: &Work, step: &mut Snapshot) -> Result<()> {
         }
     }
     publish(work, &current, &step.prior(work)?, |_| Ok(()))?;
+    cancel(work, step)
+}
+
+pub(crate) fn cancel(work: &Work, step: &mut Snapshot) -> Result<()> {
     step.status = Status::Cancelled;
     step.save(&work.history()?.join(&step.id))
 }
@@ -298,26 +308,10 @@ pub(crate) fn recover(work: &Work) -> Result<Vec<Snapshot>> {
     Ok(steps)
 }
 
-pub(crate) fn prepare(
-    work: &Work,
-    step: &mut Snapshot,
-    before: &Files,
-    after: &Files,
-) -> Result<()> {
+pub(crate) fn prepare(work: &Work, step: &mut Snapshot, before: &Files) -> Result<()> {
     let dir = create_history(work)?;
-    if [before, after].iter().any(|files| {
-        files.len() != work.names().count() || !work.names().all(|k| files.contains_key(k))
-    }) {
-        return Err("Los archivos no corresponden a este trabajo".into());
-    }
     let tmp = tempfile::tempdir_in(&dir)?;
     step.before = versions(before);
-    step.after = versions(after);
-    step.removes = work
-        .names()
-        .filter(|&name| before[name].is_none() && after[name].is_some())
-        .cloned()
-        .collect();
     for name in work.names() {
         if let Some(data) = &before[name] {
             stage(tmp.path(), data)?.persist_noclobber(tmp.path().join(name))?;
@@ -345,7 +339,36 @@ pub(crate) fn commit(
     previous: &[Snapshot],
     limit: usize,
 ) -> Result<Snapshot> {
-    prepare(work, &mut step, before, after)?;
+    prepare(work, &mut step, before)?;
+    finish(work, step, before, after, previous, limit)
+}
+
+fn record_result(work: &Work, step: &mut Snapshot, before: &Files, after: &Files) -> Result<()> {
+    if before.keys().ne(after.keys()) || step.prior(work)? != *before {
+        return Err("Destinos o respaldo incompatibles".into());
+    }
+    step.after = versions(after);
+    step.removes = work
+        .names()
+        .filter(|&name| before[name].is_none() && after[name].is_some())
+        .cloned()
+        .collect();
+    step.save(&work.history()?.join(&step.id))
+}
+
+pub(crate) fn finish(
+    work: &Work,
+    mut step: Snapshot,
+    before: &Files,
+    after: &Files,
+    previous: &[Snapshot],
+    limit: usize,
+) -> Result<Snapshot> {
+    if capture(work, &work.dir)? != *before {
+        cancel(work, &mut step)?;
+        return Err("Conflicto: los originales cambiaron durante la operación".into());
+    }
+    record_result(work, &mut step, before, after)?;
     let dir = work.history()?;
     let result = publish(work, before, after, |_| Ok(())).and_then(|()| {
         step.status = Status::Committed;
@@ -449,7 +472,8 @@ mod tests {
                     30,
                 )?;
                 let mut step = Snapshot::new(&w, &history(&w, true)?, "prueba")?;
-                prepare(&w, &mut step, &before, &after)?;
+                prepare(&w, &mut step, &before)?;
+                record_result(&w, &mut step, &before, &after)?;
                 let result = publish(&w, &before, &after, |i| {
                     if i == 1 {
                         Err("Interrupción simulada".into())
@@ -504,7 +528,8 @@ mod tests {
             30,
         )?;
         let mut step = Snapshot::new(&w, &history(&w, true)?, "prueba")?;
-        prepare(&w, &mut step, &before, &after)?;
+        prepare(&w, &mut step, &before)?;
+        record_result(&w, &mut step, &before, &after)?;
         assert!(
             publish(&w, &before, &after, |_| Err(std::io::Error::from(
                 std::io::ErrorKind::StorageFull

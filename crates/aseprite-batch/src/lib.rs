@@ -1,8 +1,12 @@
 //! Coordinación de diseños y versiones persistentes.
 
+mod diff;
+mod engine;
 mod journal;
 mod paths;
-pub mod runner;
+mod runner;
+pub use engine::{copy_sprite, edit};
+pub use runner::quote;
 
 use aseprite_design::{Changes, Document, Fields, resolve};
 use aseprite_format::SpriteFile;

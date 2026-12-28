@@ -1,0 +1,243 @@
+use super::*;
+use crate::{
+    diff::diff_sprites,
+    journal::{cancel, finish, prepare},
+};
+
+fn target(path: &Path) -> Result<Work> {
+    if !path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("ase") || e.eq_ignore_ascii_case("aseprite"))
+    {
+        return Err("Indica un destino .ase o .aseprite".into());
+    }
+    Work::new(path)
+}
+
+fn design(work: &Work, doc: &Document) -> Result<Option<String>> {
+    let text = doc
+        .master
+        .as_deref()
+        .map(|name| -> Result<String> {
+            master_text(work, name)?.ok_or_else(|| format!("Falta el maestro '{name}'").into())
+        })
+        .transpose()?;
+    let parent = text
+        .as_deref()
+        .map(|s| Document::parse(s, true))
+        .transpose()?;
+    resolve(
+        &Fields::default(),
+        Some(&doc.fields),
+        parent.as_ref().map(|p| &p.fields),
+    )?;
+    Ok(text)
+}
+
+pub fn copy_sprite(source: &Path, destination: &Path, overwrite: bool) -> Result<Value> {
+    let src = target(source)?;
+    let dst = target(destination)?;
+    let _locks = lock(&[&src, &dst])?;
+    let src = target(source)?;
+    let dst = target(destination)?;
+    if src.dir == dst.dir && src.stem == dst.stem {
+        return Err("Origen y destino coinciden".into());
+    }
+    recover(&src)?;
+    let from = capture(&src, &src.dir)?;
+    let original = document(&src, &from)?;
+    let master = design(&src, &original)?;
+    if master != design(&dst, &original)? {
+        return Err("El maestro de destino difiere del original".into());
+    }
+    let name = src.sprite.as_ref().unwrap();
+    let data = from[name]
+        .as_ref()
+        .ok_or("No existe el archivo de origen")?;
+    change(
+        &dst,
+        "copy_sprite",
+        Some(overwrite),
+        Some(&original),
+        name,
+        |_| {
+            if capture(&src, &src.dir)? != from || design(&src, &original)? != master {
+                return Err("El origen cambió durante la copia".into());
+            }
+            Ok((data.clone(), String::new()))
+        },
+    )
+}
+
+pub fn edit(
+    path: &Path,
+    tool: &str,
+    overwrite: Option<bool>,
+    scope: &str,
+    script: &str,
+) -> Result<Value> {
+    let work = target(path)?;
+    let _locks = lock(&[&work])?;
+    let work = target(path)?;
+    change(&work, tool, overwrite, None, scope, |input| {
+        runner::execute(&work.dir, input, script)
+    })
+}
+
+fn change(
+    work: &Work,
+    tool: &str,
+    overwrite: Option<bool>,
+    source: Option<&Document>,
+    scope: &str,
+    execute: impl FnOnce(Option<&[u8]>) -> Result<(Vec<u8>, String)>,
+) -> Result<Value> {
+    let previous = recover(work)?;
+    let before = capture(work, &work.dir)?;
+    let name = work.sprite.as_ref().unwrap();
+    let input = before[name].as_deref();
+    match (overwrite, input) {
+        (Some(false), Some(_)) => {
+            return Err("El destino ya existe. Se requiere overwrite=true".into());
+        }
+        (None, None) => return Err("No existe el archivo".into()),
+        _ => {}
+    }
+    let old = sprite(work, &before)?;
+    let local = document(work, &before)?;
+    let doc = if let Some(src) = source {
+        if before[&work.design].as_ref().is_none_or(Vec::is_empty) {
+            src
+        } else {
+            for (a, b) in [
+                (
+                    serde_json::to_value(&src.fields)?,
+                    serde_json::to_value(&local.fields)?,
+                ),
+                (json!(src.structure), json!(local.structure)),
+                (json!(src.master), json!(local.master)),
+            ] {
+                if a != b && a != json!(Fields::default()) && !a.is_null() {
+                    return Err("Conflicto de diseño entre origen y destino".into());
+                }
+            }
+            &local
+        }
+    } else {
+        &local
+    };
+    let master = design(work, doc)?;
+    let mut step = Snapshot::new(work, &previous, tool)?;
+    prepare(work, &mut step, &before)?;
+    let result = (|| -> Result<_> {
+        let (bytes, stdout) = execute(if overwrite.is_none() { input } else { None })?;
+        let new = SpriteFile::from_bytes(&bytes)?;
+        if new.layers.is_empty() || new.frames.is_empty() {
+            return Err("El resultado no contiene capas o fotogramas".into());
+        }
+        if let Some(structure) = &doc.structure {
+            structure.validate(Some(&new))?;
+            if let Some(guide) = &structure.guide {
+                new.find_layer(guide)?;
+            }
+        }
+        let (pixels, bounds) = diff_sprites(old.as_ref(), Some(&new))?;
+        let changed = old.as_ref().is_none_or(|s| {
+            aseprite_design::sprite_state(s) != aseprite_design::sprite_state(&new)
+                || s.layers != new.layers
+                || s.slices != new.slices
+                || s.tags != new.tags
+                || s.palette != new.palette
+        });
+        let log = format!(
+            "{} — {tool} · {} · respaldo {}",
+            step.created_at, scope, step.id
+        );
+        let text = doc.update(&Changes::default(), Some(name), Some(&new), &log)?;
+        if text.len() as u64 > MAX_TEXT {
+            return Err("El diseño supera 8 MiB".into());
+        }
+        let after = Files::from([
+            (name.clone(), Some(bytes)),
+            (work.design.clone(), Some(text.into_bytes())),
+        ]);
+        if design(work, &document(work, &after)?)? != master {
+            return Err("El maestro cambió durante la operación".into());
+        }
+        Ok((
+            after,
+            json!({"action":tool,"files":[name,work.design],"snapshot_id":step.id,
+            "changed_pixels":pixels,"changed_bounds":bounds,"structure_changed":changed,"stdout":stdout}),
+        ))
+    })();
+    let (after, report) = match result {
+        Ok(v) => v,
+        Err(e) => {
+            cancel(work, &mut step)?;
+            return Err(e);
+        }
+    };
+    finish(work, step, &before, &after, &previous, limit())?;
+    Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aseprite_format::{ColorMode, LayerSpec, SpriteBuilder};
+    use std::fs;
+    fn sample() -> Vec<u8> {
+        let mut b = SpriteBuilder::new(4, 4, ColorMode::Rgba);
+        b.add_layer(LayerSpec::image("Arte"));
+        b.add_frame(100);
+        b.build()
+    }
+    #[test]
+    fn backup_precedes_script_and_failures_preserve_originals() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("obra.ase");
+        let w = target(&path)?;
+        fs::write(&path, sample())?;
+        let _guard = lock(&[&w])?;
+        for failure in 0..3 {
+            let result = change(&w, "prueba", None, None, "Arte", |input| {
+                let h = history(&w, true)?;
+                assert!(h.last().unwrap().pending());
+                assert_eq!(input, Some(sample().as_slice()));
+                match failure {
+                    0 => Err("Tiempo agotado".into()),
+                    1 => Ok((vec![0; 128], String::new())),
+                    _ => {
+                        fs::write(w.dir.join(&w.design), "Manual")?;
+                        Ok((sample(), String::new()))
+                    }
+                }
+            });
+            assert!(result.is_err());
+            assert!(history(&w, true)?.is_empty());
+            assert_eq!(fs::read(&path)?, sample());
+        }
+        assert_eq!(fs::read_to_string(w.dir.join(&w.design))?, "Manual");
+        Ok(())
+    }
+
+    #[test]
+    fn copy_exact_and_revert() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let a = dir.path().join("a.ase");
+        let b = dir.path().join("b.aseprite");
+        fs::write(&a, sample())?;
+        fs::write(
+            a.with_extension("design.md"),
+            "## Trabajo\n- archivo: a.ase\n## Nota\nManual",
+        )?;
+        let report = copy_sprite(&a, &b, false)?;
+        assert_eq!(fs::read(&a)?, fs::read(&b)?);
+        let text = fs::read_to_string(b.with_extension("design.md"))?;
+        assert!(text.contains("archivo: b.aseprite") && text.contains("Manual"));
+        assert!(copy_sprite(&a, &b, false).is_err());
+        revert_snapshot(&b, report["snapshot_id"].as_str().unwrap(), true)?;
+        assert!(!b.exists());
+        Ok(())
+    }
+}
