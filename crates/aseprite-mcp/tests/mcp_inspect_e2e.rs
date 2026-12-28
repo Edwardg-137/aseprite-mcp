@@ -104,6 +104,13 @@ async fn catalog_and_inspection() {
         "compare_frames",
         "audit_animation",
         "get_palette",
+        "move_region",
+        "copy_region",
+        "erase_region",
+        "flip",
+        "rotate",
+        "resize_canvas",
+        "crop_canvas",
         "draw_pixels",
         "draw_rows",
         "draw_line",
@@ -434,7 +441,7 @@ fn session_with(
         &mut input,
         json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
     );
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 36);
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 43);
     let mut id = 2;
     run(&mut |name, args| {
         id += 1;
@@ -749,5 +756,61 @@ fn real_draw() {
             true
         );
         assert!(view() == art);
+    });
+}
+
+#[test]
+#[ignore = "Requiere ASEPRITE_PATH real"]
+fn real_transform() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::var("ASEPRITE_PATH").unwrap();
+    session_with(dir.path(), &exe, |call| {
+        let mut edit = |name: &str, mut args: Value| {
+            args["filename"] = json!("a.aseprite");
+            let result = call(name, args);
+            assert_ne!(result["isError"], true, "{name} {result}");
+            data(result)
+        };
+        edit("create_canvas", json!({"width":48,"height":64}));
+        let view = || {
+            aseprite_format::SpriteFile::from_path(dir.path().join("a.aseprite"))
+                .unwrap()
+                .render_frame(1, None)
+                .unwrap()
+        };
+        edit(
+            "draw_pixels",
+            json!({"pixels":[{"x":2,"y":2,"color":"#f00"},{"x":12,"y":12,"color":"#0f0"}]}),
+        );
+        edit(
+            "copy_region",
+            json!({"x":2,"y":2,"width":2,"height":2,"dest_x":3,"dest_y":2}),
+        );
+        edit(
+            "move_region",
+            json!({"x":2,"y":2,"width":2,"height":2,"dest_x":3,"dest_y":2}),
+        );
+        assert_eq!(view().get(2, 2).a, 0);
+        assert_eq!(view().get(4, 2).r, 255);
+        edit("flip", json!({"direction":"vertical","region":"3,2,2,2"}));
+        assert_eq!(view().get(4, 3).r, 255);
+        edit("rotate", json!({"angle":90,"region":"3,2,2,2"}));
+        assert_eq!(view().get(3, 2).r, 255);
+        edit("erase_region", json!({"x":3,"y":2,"width":1,"height":2}));
+        assert_eq!(view().get(3, 2).a, 0);
+        assert_eq!(view().get(12, 12).g, 255);
+        edit("crop_canvas", json!({"x":10,"y":10,"width":8,"height":8}));
+        assert_eq!(view().get(2, 2).g, 255);
+        edit("resize_canvas", json!({"width":16,"height":16}));
+        assert_eq!(view().get(4, 4).g, 255);
+        let before = view();
+        assert_eq!(
+            call(
+                "erase_region",
+                json!({"filename":"a.aseprite","x":12,"y":12,"width":6,"height":6})
+            )["isError"],
+            true
+        );
+        assert!(view() == before);
     });
 }

@@ -250,6 +250,17 @@ pub fn managed(path: &Path, tool: &str, mut p: Value) -> Result<Value> {
             .ok_or("Se requiere texto ASCII imprimible")?;
         p["glyphs"] = json!(glyphs);
     }
+    if matches!(tool, "resize_canvas" | "crop_canvas")
+        && (document(&work, &files)?.structure.is_some()
+            || !s.slices.is_empty()
+            || s.layers.iter().any(|l| {
+                !l.flags.editable || l.flags.lock_movement || l.flags.reference || l.is_tilemap()
+            }))
+    {
+        return Err(
+            "El cambio de lienzo afectaría a pivotes, referencias o capas protegidas".into(),
+        );
+    }
     let common = include_str!("lua/common.lua");
     let body = match tool {
         "add_group" | "add_layer" | "delete_layer" | "rename_layer" | "duplicate_layer"
@@ -258,6 +269,11 @@ pub fn managed(path: &Path, tool: &str, mut p: Value) -> Result<Value> {
         | "draw_polygon" | "fill_area" | "draw_gradient" | "draw_iso_box" | "draw_text" => {
             concat!(include_str!("lua/pixels.lua"), include_str!("lua/draw.lua"))
         }
+        "move_region" | "copy_region" | "erase_region" | "flip" | "rotate" | "resize_canvas"
+        | "crop_canvas" => concat!(
+            include_str!("lua/pixels.lua"),
+            include_str!("lua/transform.lua")
+        ),
         _ => return Err("Herramienta desconocida".into()),
     };
     let script = format!(

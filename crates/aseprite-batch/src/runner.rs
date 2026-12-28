@@ -114,8 +114,11 @@ fn run(
     }
     let script = format!(
         r#"local spr = app.activeSprite
-local ok, reason = pcall(function()
+local function edit()
 {body}
+end
+local ok, reason = pcall(function()
+edit()
 assert(spr and spr == app.activeSprite, "Sprite activo inválido")
 spr:saveAs("output.aseprite")
 end)

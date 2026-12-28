@@ -13,6 +13,7 @@ mod inspect;
 mod layers;
 mod palette;
 mod tiles;
+mod transform;
 
 use aseprite_format::SpriteFile;
 use std::path::{Component, Path};
