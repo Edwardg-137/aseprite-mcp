@@ -4,7 +4,9 @@ Servidor MCP en Rust para crear, inspeccionar y animar cualquier tipo de pixel a
 
 **La dirección artística pertenece a cada proyecto.** El MCP no impondrá estética, orientación, perspectiva, resolución, paleta, proporciones ni nivel de detalle. Solo analizará el estilo de una imagen de referencia cuando lo pidas expresamente.
 
-**Estado actual · Planificación.** Este repositorio contiene el diseño de la primera versión, `v0.1.0`. Aún no hay código, instalador ni binarios disponibles.
+**Estado actual · Desarrollo de v0.1.0.** La biblioteca `aseprite-format` lee y compone sprites en memoria, analiza píxeles y genera hojas de contacto PNG. Las pruebas usan datos sintéticos y funcionan sin Aseprite. El servidor MCP está previsto para la siguiente fase.
+
+Con Rust estable (mínimo 1.88), ejecuta `cargo test --workspace` desde la raíz del repositorio para comprobar el lector.
 
 ## Cómo se trabajará
 
