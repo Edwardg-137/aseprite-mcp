@@ -701,6 +701,7 @@ fn real_draw() {
                 .render_frame(1, None)
                 .unwrap()
         };
+        let palette = edit("get_palette", json!({}));
         let r = edit(
             "draw_pixels",
             json!({"pixels":[{"x":2,"y":2,"color":"#f00"}]}),
@@ -715,6 +716,7 @@ fn real_draw() {
             "draw_rect",
             json!({"x":8,"y":2,"width":8,"height":8,"color":"#abc","fill":false}),
         );
+        assert_eq!(edit("get_palette", json!({})), palette);
         let fill = edit("fill_area", json!({"x":9,"y":3,"color":"#123"}));
         assert_eq!(fill["changed_pixels"], 36);
         edit(
@@ -958,5 +960,97 @@ fn real_control() {
         }
         let result = call("list_snapshots", json!({"filename":"a.aseprite"}));
         assert_eq!(data(result)["snapshots"].as_array().unwrap().len(), 3);
+    });
+}
+
+#[test]
+fn protected_layers_and_links() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("ligado.ase");
+    let mut b = SpriteBuilder::new(4, 4, ColorMode::Rgba);
+    let l = b.add_layer(LayerSpec::image("Arte"));
+    let mut locked = LayerSpec::image("Bloqueada");
+    locked.flags = 1;
+    b.add_layer(locked);
+    let f = b.add_frame(100);
+    b.add_compressed_cel(f, l, 0, 0, 1, 1, 255, 0, &[255; 4]);
+    let f = b.add_frame(120);
+    b.add_linked_cel(f, l, 0, 0, 255, 0);
+    let bytes = b.build();
+    std::fs::write(&path, &bytes).unwrap();
+    session(tmp.path(), |call| {
+        for (layer, frame, reason) in [
+            ("Arte", 1, "vinculada"),
+            ("Arte", 2, "vinculada"),
+            ("Bloqueada", 1, "bloqueada"),
+        ] {
+            let result = call(
+                "draw_pixels",
+                json!({"filename":"ligado.ase","layer":layer,"frame":frame,"pixels":[{"x":0,"y":0,"color":"#000"}]}),
+            );
+            assert!(
+                result["content"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains(reason),
+                "{result}"
+            );
+        }
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
+    });
+}
+
+#[test]
+#[ignore = "Requiere ASEPRITE_PATH real"]
+fn real_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::var("ASEPRITE_PATH").unwrap();
+    session_with(dir.path(), &exe, |call| {
+        let mut edit = |name: &str, mut args: Value| {
+            args["filename"] = json!("a.aseprite");
+            let result = call(name, args);
+            assert_ne!(result["isError"], true, "{name} {result}");
+            data(result)
+        };
+        edit("create_canvas", json!({"width":48,"height":64}));
+        let path = dir.path().join("a.aseprite");
+        edit(
+            "run_lua_script",
+            json!({"script":"spr.layers[1].name='Arte'\nfor i=1,2 do spr:newEmptyFrame() end\nfor i=1,3 do local img=Image(spr.spec) img:drawPixel(3,4,app.pixelColor.rgba(1,2,3,255)) img:drawPixel(4,4,app.pixelColor.rgba(1,2,3,255)) spr:newCel(spr.layers[1],i,img) end"}),
+        );
+        let before = std::fs::read(&path).unwrap();
+        let md = std::fs::read(path.with_extension("design.md")).unwrap();
+        let r = edit(
+            "replace_color",
+            json!({"layer":"Arte","frame":1,"end_frame":2,"region":"3,4,1,1","from_color":"#010203","to_color":"#ff00ff"}),
+        );
+        assert_eq!(r["changed_pixels"], 2);
+        let s = aseprite_format::SpriteFile::from_path(&path).unwrap();
+        for frame in 1..=3 {
+            let view = s.render_frame(frame, None).unwrap();
+            assert_eq!(view.get(3, 4).r, if frame <= 2 { 255 } else { 1 });
+            assert_eq!(view.get(4, 4).r, 1);
+        }
+        edit("revert_snapshot", json!({"snapshot_id":r["snapshot_id"]}));
+        assert!(std::fs::read(&path).unwrap() == before);
+        assert!(std::fs::read(path.with_extension("design.md")).unwrap() == md);
+        edit("add_layer", json!({"layer_name":"Capa"}));
+        edit(
+            "draw_pixels",
+            json!({"layer":"Capa","frame":2,"pixels":[{"x":1,"y":2,"color":"#FF0"}]}),
+        );
+        edit(
+            "set_layer_props",
+            json!({"layer":"Capa","opacity":200,"blend_mode":"normal"}),
+        );
+        let merged = edit("merge_layers", json!({"layer":"Capa","action":"down"}));
+        assert_eq!(merged["changed_pixels"], 0);
+        assert_eq!(
+            edit("get_sprite_info", json!({}))["layers"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
     });
 }

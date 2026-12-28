@@ -60,7 +60,8 @@ pub fn copy_sprite(source: &Path, destination: &Path, overwrite: bool) -> Result
         Some(overwrite),
         Some(&original),
         name,
-        |_| {
+        None,
+        |_, _| {
             if capture(&src, &src.dir)? != from || design(&src, &original)? != master {
                 return Err("El origen cambió durante la copia".into());
             }
@@ -79,7 +80,7 @@ pub fn edit(
     let work = target(path)?;
     let _locks = lock(&[&work])?;
     let work = target(path)?;
-    change(&work, tool, overwrite, None, scope, |input| {
+    change(&work, tool, overwrite, None, scope, None, |input, _| {
         runner::execute(&work.dir, input, script)
     })
 }
@@ -90,7 +91,8 @@ fn change(
     overwrite: Option<bool>,
     source: Option<&Document>,
     scope: &str,
-    execute: impl FnOnce(Option<&[u8]>) -> Result<(Vec<u8>, String)>,
+    params: Option<Value>,
+    execute: impl FnOnce(Option<&[u8]>, &str) -> Result<(Vec<u8>, String)>,
 ) -> Result<Value> {
     let previous = recover(work)?;
     let before = capture(work, &work.dir)?;
@@ -127,13 +129,21 @@ fn change(
         &local
     };
     let master = design(work, doc)?;
+    let (scope, script, area) = if let Some(p) = params {
+        plan(old.as_ref().ok_or("No existe el archivo")?, doc, tool, p)?
+    } else {
+        (scope.to_string(), String::new(), None)
+    };
     let mut step = Snapshot::new(work, &previous, tool)?;
     prepare(work, &mut step, &before)?;
     let result = (|| -> Result<_> {
-        let (bytes, stdout) = execute(if overwrite.is_none() { input } else { None })?;
+        let (bytes, stdout) = execute(if overwrite.is_none() { input } else { None }, &script)?;
         let new = SpriteFile::from_bytes(&bytes)?;
         if new.layers.is_empty() || new.frames.is_empty() {
             return Err("El resultado no contiene capas o fotogramas".into());
+        }
+        if let (Some(area), Some(prior)) = (&area, &old) {
+            area.verify(prior, &new)?;
         }
         if let Some(structure) = &doc.structure {
             structure.validate(Some(&new))?;
@@ -181,13 +191,21 @@ fn change(
     Ok(report)
 }
 
-pub fn managed(path: &Path, tool: &str, mut p: Value) -> Result<Value> {
+pub fn managed(path: &Path, tool: &str, p: Value) -> Result<Value> {
     let work = target(path)?;
     let _locks = lock(&[&work])?;
     let work = target(path)?;
-    recover(&work)?;
-    let files = capture(&work, &work.dir)?;
-    let s = sprite(&work, &files)?.ok_or("No existe el archivo")?;
+    change(&work, tool, None, None, "", Some(p), |input, script| {
+        runner::execute(&work.dir, input, script)
+    })
+}
+
+fn plan(
+    s: &SpriteFile,
+    doc: &Document,
+    tool: &str,
+    mut p: Value,
+) -> Result<(String, String, Option<crate::scope::Scope>)> {
     if tool == "set_palette"
         && (s.color_mode == aseprite_format::ColorMode::Indexed || !p["color_mode"].is_null())
         && s.layers
@@ -259,7 +277,7 @@ pub fn managed(path: &Path, tool: &str, mut p: Value) -> Result<Value> {
         p["glyphs"] = json!(glyphs);
     }
     if matches!(tool, "resize_canvas" | "crop_canvas")
-        && (document(&work, &files)?.structure.is_some()
+        && (doc.structure.is_some()
             || !s.slices.is_empty()
             || s.layers.iter().any(|l| {
                 !l.flags.editable || l.flags.lock_movement || l.flags.reference || l.is_tilemap()
@@ -270,6 +288,15 @@ pub fn managed(path: &Path, tool: &str, mut p: Value) -> Result<Value> {
         );
     }
 
+    // Aseprite puede regenerar una paleta RGB negra a partir de los píxeles al abrirla.
+    if s.color_mode == aseprite_format::ColorMode::Rgba
+        && s.palette.len() == 256
+        && s.palette
+            .iter()
+            .all(|e| e.color == aseprite_format::Rgba::new(0, 0, 0, 255) && e.name.is_none())
+    {
+        p["restore_blank_palette"] = json!(true);
+    }
     let common = include_str!("lua/common.lua");
     let body = match tool {
         "add_group" | "add_layer" | "delete_layer" | "rename_layer" | "duplicate_layer"
@@ -296,12 +323,11 @@ pub fn managed(path: &Path, tool: &str, mut p: Value) -> Result<Value> {
         runner::quote(tool),
         runner::quote(&p.to_string())
     );
-    change(&work, tool, None, None, &scope, |input| {
-        if input != files[work.sprite.as_ref().unwrap()].as_deref() {
-            return Err("Cambió el sprite antes de ejecutar".into());
-        }
-        runner::execute(&work.dir, input, &script)
-    })
+    Ok((
+        scope,
+        script,
+        crate::scope::Scope::from_params(s, tool, &p)?,
+    ))
 }
 
 #[cfg(test)]
@@ -323,7 +349,7 @@ mod tests {
         fs::write(&path, sample())?;
         let _guard = lock(&[&w])?;
         for failure in 0..3 {
-            let result = change(&w, "prueba", None, None, "Arte", |input| {
+            let result = change(&w, "prueba", None, None, "Arte", None, |input, _| {
                 let h = history(&w, true)?;
                 assert!(h.last().unwrap().pending());
                 assert_eq!(input, Some(sample().as_slice()));
@@ -341,6 +367,28 @@ mod tests {
             assert_eq!(fs::read(&path)?, sample());
         }
         assert_eq!(fs::read_to_string(w.dir.join(&w.design))?, "Manual");
+        Ok(())
+    }
+
+    #[test]
+    fn reject_valid_sprite_outside_region() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("arte.ase");
+        fs::write(&path, sample())?;
+        let w = target(&path)?;
+        let _guard = lock(&[&w])?;
+        let args = json!({"frame":1,"layer":"Arte","region":"0,0,2,2"});
+        let err = change(&w, "draw_pixels", None, None, "", Some(args), |_, _| {
+            let mut b = SpriteBuilder::new(4, 4, ColorMode::Rgba);
+            let l = b.add_layer(LayerSpec::image("Arte"));
+            let f = b.add_frame(100);
+            b.add_compressed_cel(f, l, 3, 3, 1, 1, 255, 0, &[255; 4]);
+            Ok((b.build(), String::new()))
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("fuera del área"), "{err}");
+        assert_eq!(fs::read(path)?, sample());
+        assert!(!w.dir.join(&w.design).exists());
         Ok(())
     }
 

@@ -1,10 +1,10 @@
 # aseprite-mcp
 
-Servidor MCP en Rust para crear, inspeccionar y animar cualquier tipo de pixel art en Aseprite desde un IDE o una terminal. Servirá para ilustraciones, personajes, iconos, escenarios, mosaicos, efectos y obras abstractas, entre otros trabajos.
+Servidor MCP en Rust para crear, inspeccionar y editar cualquier tipo de pixel art en Aseprite desde un IDE o una terminal. Sirve para ilustraciones, personajes, iconos, escenarios, mosaicos, efectos y obras abstractas, entre otros trabajos.
 
 **La dirección artística pertenece a cada proyecto.** El MCP no impondrá estética, orientación, perspectiva, resolución, paleta, proporciones ni nivel de detalle. Solo analizará el estilo de una imagen de referencia cuando lo pidas expresamente.
 
-**Estado actual · Desarrollo de v0.1.0.** El servidor ofrece 51 herramientas. Las consultas, la copia exacta, los diseños y el historial funcionan sin Aseprite instalado. Para crear lienzos configura `ASEPRITE_PATH` con la ruta del ejecutable o incorpora Aseprite a `PATH` en el entorno del servidor.
+**Estado actual · Desarrollo de v0.1.0.** El servidor ofrece 51 herramientas. Las consultas, la copia exacta, los diseños y el historial funcionan sin Aseprite instalado. Para crear lienzos, dibujar o ejecutar Lua configura `ASEPRITE_PATH` con la ruta del ejecutable o incorpora Aseprite a `PATH` en el entorno del servidor.
 
 ## Probar el servidor local
 

@@ -493,7 +493,7 @@ pub struct Tileset {
 }
 
 /// Contenido de un *cel* de tipo *tilemap*.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TilemapData {
     pub width_tiles: u16,
     pub height_tiles: u16,
@@ -506,7 +506,7 @@ pub struct TilemapData {
 }
 
 /// Datos gráficos almacenados en un *cel*.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CelContent {
     /// Imagen cruda o descomprimida en el modo de color nativo del sprite.
     Image {
@@ -521,7 +521,7 @@ pub enum CelContent {
 }
 
 /// Celda individual (*cel*) asociada a una capa dentro de un frame.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cel {
     pub layer_index: u16,
     pub x: i16,

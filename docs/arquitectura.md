@@ -1,6 +1,6 @@
 # Arquitectura prevista para v0.1.0
 
-Un cliente MCP inicia el ejecutable local. Las llamadas y respuestas van por `stdio`, con JSON-RPC en `stdout` y diagnósticos en `stderr`. El servidor funciona sin abrir ventanas ni escuchar puertos. La versión en desarrollo incluye `aseprite-mcp` y `aseprite-format`. Las bibliotecas `aseprite-design` y `aseprite-batch` resuelven el diseño y protegen las modificaciones. El diagrama incluye la integración prevista con Aseprite para dibujar.
+Un cliente MCP inicia el ejecutable local. Las llamadas y respuestas van por `stdio`, con JSON-RPC en `stdout` y diagnósticos en `stderr`. El servidor funciona sin abrir ventanas ni escuchar puertos. La versión en desarrollo incluye `aseprite-mcp` y `aseprite-format`. Las bibliotecas `aseprite-design` y `aseprite-batch` resuelven el diseño y protegen las modificaciones. El diagrama incluye la integración con Aseprite para dibujar.
 
 ```text
 IDE o terminal
@@ -43,13 +43,21 @@ Las salidas PNG, GIF y hojas de sprites serán archivos derivados. Exportar deja
 
 ## Límites
 
-- Se trabajará con archivos guardados. El servidor carece de acceso a cambios abiertos en el editor que aún no se hayan guardado.
-- Las operaciones que necesiten Aseprite buscan `ASEPRITE_PATH` o el ejecutable en `PATH`. La ausencia del binario afectará solo a esas llamadas.
+- Se trabaja con archivos guardados. El servidor carece de acceso a cambios abiertos en el editor que aún no se hayan guardado.
+- Las operaciones que necesiten Aseprite buscan `ASEPRITE_PATH` o el ejecutable en `PATH`. La ausencia del binario afecta solo a esas llamadas.
 - Lua libre tiene acceso a los recursos del proceso y requiere código de confianza. No se admite ejecutar sin archivo. El respaldo cubre los destinos gestionados por el servidor. Los efectos externos de un script arbitrario quedan fuera de esa garantía.
 - Los prompts MCP serán independientes. El cliente determinará cómo mostrarlos y cómo invocarlos. Obtener sus instrucciones no modificará archivos.
 
-### Ejecución por lotes
+## Ejecución por lotes
 
 El ejecutor inicia Aseprite con `--batch` y `--script` en una carpeta temporal exclusiva. El proceso solo recibe nombres internos. El límite de `ASEPRITE_TIMEOUT_SECONDS` es de 60 segundos por defecto y admite fracciones. Se exige una confirmación del script y un archivo de salida nuevo. Un código fallido, una línea que comienza con `ERROR:` o más de 65 536 bytes en cualquiera de los dos canales cancela la operación.
 
 La primera versión del manifiesto pendiente tiene `after` vacío. En ese estado aún no se inició la publicación y la recuperación puede cancelar sin tocar los archivos. Tras validar el resultado y el gemelo se vuelve a verificar el respaldo y se incorporan las huellas de salida antes de sustituir el primer archivo.
+
+## Alcance de una edición
+
+Rust resuelve la ruta de capa una sola vez y Lua usa su posición en el recorrido jerárquico. Para dibujo y filtros locales se requiere una capa de imagen editable. Se rechazan las capas de referencia, los fondos opacos, los mapas y las celdas vinculadas. Puedes añadir una capa de imagen independiente para una guía. Los filtros locales leen la imagen previa y escriben solo dentro del área elegida. Antes de publicar se comprueban las duraciones, otras celdas, las capas, las etiquetas, los slices y la paleta. Cuando hay una región explícita se contrastan además los píxeles de la capa fuera de ella, incluso si está oculta. Si Aseprite normaliza datos protegidos al guardar, la operación puede rechazarse por precaución.
+
+`changed_pixels` y `changed_bounds` describen la composición visible. `structure_changed` señala cambios en las medidas, las capas, las etiquetas, los slices o la paleta. El registro del gemelo incluye la acción y el alcance indicado sin copiar el código Lua. La reversión restaura ambos archivos anteriores, incluso cuando la diferencia visible es cero.
+
+El límite regional y los controles de capa se aplican a las herramientas específicas. Un script libre decide sus propias operaciones. Tiene acceso a los archivos del usuario con los permisos de Aseprite. No es un entorno aislado y no se debe ejecutar código procedente del Markdown ni de fuentes sin verificar.

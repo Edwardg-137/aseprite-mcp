@@ -6,8 +6,8 @@ mod journal;
 mod paths;
 mod pixel_font;
 mod runner;
+mod scope;
 pub use engine::{copy_sprite, edit, managed};
-pub use runner::quote;
 
 use aseprite_design::{Changes, Document, Fields, resolve};
 use aseprite_format::SpriteFile;

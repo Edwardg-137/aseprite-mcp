@@ -217,3 +217,35 @@ fn draft_for_missing_short_extension() {
     revert_snapshot(&twin, undone["snapshot_id"].as_str().unwrap(), false).unwrap();
     assert!(twin.exists());
 }
+
+#[test]
+fn copy_respects_master_and_destination_draft() {
+    use aseprite_batch::copy_sprite;
+    let root = tempfile::tempdir().unwrap();
+    let dst = root.path().join("otro");
+    fs::create_dir(&dst).unwrap();
+    let source = root.path().join("a.ase");
+    let dest = dst.join("b.aseprite");
+    let master = "master-base.design.md";
+    let text = "## Estilo\n- rasgo: a\n";
+    let draft = "## Trabajo\n- master: master-base.design.md\n## Nota\n<!-- conservar -->";
+    fs::write(&source, sprite()).unwrap();
+    fs::write(root.path().join(master), text).unwrap();
+    fs::write(source.with_extension("design.md"), draft).unwrap();
+    assert!(copy_sprite(&source, &dest, false).is_err());
+    fs::write(dst.join(master), "## Estilo\n- rasgo: b").unwrap();
+    assert!(copy_sprite(&source, &dest, false).is_err());
+    fs::write(dst.join(master), text).unwrap();
+    let twin = dest.with_extension("design.md");
+    fs::write(&twin, "## Trabajo\n- master: master-otro.design.md").unwrap();
+    assert!(copy_sprite(&source, &dest, true).is_err());
+    assert!(!dest.exists());
+    fs::write(&twin, draft).unwrap();
+    let saved = copy_sprite(&source, &dest, false).unwrap();
+    let doc = fs::read_to_string(&twin).unwrap();
+    assert!(doc.contains("<!-- conservar -->") && doc.contains("archivo: b.aseprite"));
+    assert_eq!(fs::read(dst.join(master)).unwrap(), text.as_bytes());
+    revert_snapshot(&dest, saved["snapshot_id"].as_str().unwrap(), true).unwrap();
+    assert_eq!(fs::read_to_string(twin).unwrap(), draft);
+    assert!(!dest.exists());
+}

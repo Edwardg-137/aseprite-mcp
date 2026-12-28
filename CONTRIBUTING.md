@@ -29,3 +29,13 @@ cargo build --release -p aseprite-mcp
 ```
 
 Las pruebas de lectura y las simuladas deben funcionar sin Aseprite instalado. Identifica por separado las pruebas que usaron el ejecutable real y las que se omitieron. Las pruebas de escritura solo usan archivos desechables.
+
+## Pruebas con Aseprite
+
+Configura `ASEPRITE_PATH` con la ruta absoluta del ejecutable en el proceso de prueba. Ejecuta el siguiente comando desde la raíz. Se crean carpetas temporales con datos sintéticos y se usa el binario MCP por `stdio`.
+
+```sh
+cargo test -p aseprite-mcp --test mcp_inspect_e2e real_ -- --ignored --nocapture
+```
+
+Las pruebas ordinarias de Cargo omiten estos casos de integración. El ejecutor simulado, las pruebas del coordinador y el catálogo de herramientas se ejecutan sin Aseprite.
