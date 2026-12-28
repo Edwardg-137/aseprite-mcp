@@ -1,6 +1,6 @@
 # Arquitectura prevista para v0.1.0
 
-Un cliente MCP inicia el ejecutable local. Las llamadas y respuestas van por `stdio`, con JSON-RPC en `stdout` y diagnósticos en `stderr`. El servidor funciona sin abrir ventanas ni escuchar puertos. La versión en desarrollo incluye `aseprite-mcp` y `aseprite-format`. El diagrama muestra también los dos módulos de escritura previstos.
+Un cliente MCP inicia el ejecutable local. Las llamadas y respuestas van por `stdio`, con JSON-RPC en `stdout` y diagnósticos en `stderr`. El servidor funciona sin abrir ventanas ni escuchar puertos. La versión en desarrollo incluye `aseprite-mcp` y `aseprite-format`. Las bibliotecas `aseprite-design` y `aseprite-batch` resuelven el diseño y protegen las modificaciones. El diagrama incluye la integración prevista con Aseprite para dibujar.
 
 ```text
 IDE o terminal
@@ -29,7 +29,13 @@ El análisis de estilo de imágenes será opcional y explícito. El modelo utili
 
 ## Escritura
 
-El servidor resolverá el [diseño efectivo](archivos-gemelos.md), bloqueará los destinos y guardará el estado anterior antes de escribir. Usará el ejecutable de Aseprite para las operaciones de dibujo. La copia de un sprite y la restauración de archivos se podrán resolver directamente en disco.
+El coordinador de archivos de `aseprite-batch` serializa los cambios por directorio real. Las sesiones comparten un bloqueo de sistema en `.aseprite-backups/.lock`. El maestro tiene su propio historial. Cada versión de un trabajo conserva la pareja completa y distingue un archivo ausente de otro de cero bytes.
+
+Antes de intervenir guarda y comprueba la copia, escribe un manifiesto pendiente y prepara los temporales en el mismo volumen. Verifica tamaños y huellas SHA-256 y confirma la operación después de comprobar el resultado. Cada sustitución es individual. Si el proceso se interrumpe, la siguiente escritura gestionada recupera el estado previo cuando todos los miembros son versiones conocidas. Ante contenido ajeno conserva las copias y notifica el conflicto.
+
+La coordinación cubre a los procesos que respetan estos bloqueos. Evita guardar simultáneamente desde un editor externo durante una sustitución. Las huellas permiten detectar corrupción accidental. El historial debe estar en una carpeta de confianza.
+
+El servidor resolverá el [diseño efectivo](archivos-gemelos.md). Usará el ejecutable de Aseprite para las operaciones de dibujo. La copia de un sprite y la restauración de archivos se podrán resolver directamente en disco.
 
 La respuesta de una modificación incluirá los archivos afectados, el identificador del respaldo y el resultado. Se informarán los cambios de píxeles cuando sea posible. Un cambio de duración o de nombre de capa también cuenta aunque la imagen compuesta siga igual.
 

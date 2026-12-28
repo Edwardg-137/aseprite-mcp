@@ -1,0 +1,188 @@
+//! Coordinación de diseños y versiones persistentes.
+
+mod journal;
+mod paths;
+
+use aseprite_design::{Changes, Document, Fields, resolve};
+use aseprite_format::SpriteFile;
+use journal::{Files, Snapshot, capture, commit, history, recover};
+use paths::{MAX_TEXT, Work, lock, read};
+use serde_json::{Value, json};
+use std::path::Path;
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+fn limit() -> usize {
+    let n = std::env::var("ASEPRITE_SNAPSHOT_LIMIT")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(30);
+    if n == 0 {
+        eprintln!("ASEPRITE_SNAPSHOT_LIMIT=0 conservará al menos el último respaldo");
+    }
+    n.max(1)
+}
+
+fn sprite(work: &Work, files: &Files) -> Result<Option<SpriteFile>> {
+    Ok(work
+        .sprite
+        .as_ref()
+        .and_then(|name| files[name].as_deref())
+        .map(SpriteFile::from_bytes)
+        .transpose()?)
+}
+
+fn document<'a>(work: &Work, files: &'a Files) -> Result<Document<'a>> {
+    let text = std::str::from_utf8(files[&work.design].as_deref().unwrap_or_default())
+        .map_err(|_| "El documento no es UTF-8 válido")?;
+    let doc = Document::parse(text, work.sprite.is_none())?;
+    if doc.filename.is_some() && doc.filename != work.sprite {
+        return Err("El gemelo nombra un archivo distinto".into());
+    }
+    Ok(doc)
+}
+
+fn master_text(work: &Work, name: &str) -> Result<Option<String>> {
+    let master = work.master(name)?;
+    if history(&master, false)?
+        .last()
+        .is_some_and(Snapshot::pending)
+    {
+        return Err(
+            format!("El maestro '{name}' tiene una operación pendiente de recuperación").into(),
+        );
+    }
+    read(&master.dir.join(name), MAX_TEXT)?
+        .map(|bytes| String::from_utf8(bytes).map_err(|_| "El maestro no es UTF-8 válido".into()))
+        .transpose()
+}
+
+pub fn read_design(path: &Path, request: &Fields) -> Result<Value> {
+    let work = Work::new(path)?;
+    let steps = history(&work, false)?;
+    let files = capture(&work, &work.dir)?;
+    let mut warnings = Vec::new();
+    if steps.last().is_some_and(Snapshot::pending) {
+        warnings.push("Hay una operación pendiente de recuperación".into());
+    }
+    let changed = steps
+        .iter()
+        .rev()
+        .find(|s| s.committed())
+        .is_some_and(|s| s.changed(&files));
+    if changed {
+        warnings.push("Los archivos difieren de la última versión confirmada".into());
+    }
+    let doc = document(&work, &files)?;
+    let sprite = sprite(&work, &files)?;
+    if let Some(structure) = &doc.structure
+        && let Err(e) = structure.validate(sprite.as_ref())
+    {
+        warnings.push(e);
+    }
+    let master = if let Some(name) = &doc.master {
+        let text = master_text(&work, name)?;
+        if text.is_none() {
+            warnings.push(format!("No se encontró el maestro '{name}'"));
+        }
+        text
+    } else {
+        None
+    };
+    let parent = master
+        .as_deref()
+        .map(|s| Document::parse(s, true))
+        .transpose()?;
+    let is_master = work.sprite.is_none();
+    let effective = if is_master {
+        resolve(request, None, Some(&doc.fields))?
+    } else {
+        resolve(
+            request,
+            Some(&doc.fields),
+            parent.as_ref().map(|m| &m.fields),
+        )?
+    };
+    Ok(json!({
+        "design":work.design,"exists":files[&work.design].is_some(),"is_master":is_master,
+        "sprite":work.sprite,"sprite_exists":sprite.is_some(),
+        "observed":sprite.as_ref().map(|s|s.info_report(false,"",None)).transpose()?,
+        "markdown":files[&work.design].as_deref().map(std::str::from_utf8).transpose()?,
+        "fields":doc.fields,"structure":doc.structure,"master":doc.master,"master_markdown":master,
+        "effective":effective,"warnings":warnings,"external_changes":changed,
+    }))
+}
+
+pub fn update_design(path: &Path, changes: &Changes) -> Result<Value> {
+    let work = Work::new(path)?;
+    let _locks = lock(&[&work])?;
+    let previous = recover(&work)?;
+    let before = capture(&work, &work.dir)?;
+    let doc = document(&work, &before)?;
+    let sprite = sprite(&work, &before)?;
+    let mut keys = Vec::new();
+    let fields = &changes.fields;
+    for (k, present) in [
+        ("master", changes.master.is_some()),
+        ("subject", fields.subject.is_some()),
+        ("proportions", fields.proportions.is_some()),
+        ("animation", fields.animation.is_some()),
+        ("structure", changes.structure.is_some()),
+        ("decision", changes.decision.is_some()),
+        ("reference", changes.reference.is_some()),
+        ("pending", changes.pending.is_some()),
+    ] {
+        if present {
+            keys.push(k.to_string());
+        }
+    }
+    keys.extend(fields.style.keys().map(|k| format!("style.{k}")));
+    keys.extend(fields.palette.keys().map(|k| format!("palette.{k}")));
+    if keys.is_empty() {
+        return Err("Indica al menos un cambio explícito".into());
+    }
+    let step = Snapshot::new(&work, &previous, "update_design")?;
+    let log = format!("{} — update_design · respaldo {}", step.created_at, step.id);
+    let text = doc.update(changes, work.sprite.as_deref(), sprite.as_ref(), &log)?;
+    if text.len() as u64 > MAX_TEXT {
+        return Err("El diseño supera 8 MiB".into());
+    }
+    let mut after = before.clone();
+    after.insert(work.design.clone(), Some(text.into_bytes()));
+    let next = document(&work, &after)?;
+    if let Some(s) = &next.structure {
+        s.validate(sprite.as_ref())?;
+    }
+    if let Some(name) = &next.master {
+        let parent = master_text(&work, name)?
+            .ok_or_else(|| format!("No se encontró el maestro '{name}'"))?;
+        Document::parse(&parent, true)?;
+    }
+    let saved = commit(&work, step, &before, &after, &previous, limit())?;
+    Ok(json!({"action":"update_design","files":[work.design],"fields":keys,"snapshot_id":saved.id}))
+}
+
+pub fn list_snapshots(path: &Path) -> Result<Value> {
+    let work = Work::new(path)?;
+    let steps = history(&work, true)?;
+    let current = capture(&work, &work.dir)?;
+    let changed = steps
+        .iter()
+        .rev()
+        .find(|s| s.committed())
+        .is_some_and(|s| s.changed(&current));
+    Ok(
+        json!({"snapshots":steps.iter().rev().filter(|s|s.committed()).collect::<Vec<_>>(),
+        "pending":steps.iter().find(|s|s.pending()).map(|s|&s.id),"external_changes":changed}),
+    )
+}
+
+pub fn revert_snapshot(path: &Path, id: &str, allow_remove: bool) -> Result<Value> {
+    let work = Work::new(path)?;
+    uuid::Uuid::parse_str(id).map_err(|_| "Identificador de respaldo inválido")?;
+    let _locks = lock(&[&work])?;
+    let step = journal::revert(&work, id, allow_remove, limit())?;
+    Ok(
+        json!({"action":"revert_snapshot","restored_id":id,"snapshot_id":step.id,"files":work.names().collect::<Vec<_>>()}),
+    )
+}

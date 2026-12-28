@@ -1,0 +1,571 @@
+//! Un manifiesto pendiente precede a cualquier modificación de los originales.
+use crate::Result;
+use crate::paths::{MAX_TEXT, Work, check_path, create_history, read};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{collections::BTreeMap, fs, io::Write, path::Path};
+use tempfile::NamedTempFile;
+use uuid::Uuid;
+
+pub(crate) type Files = BTreeMap<String, Option<Vec<u8>>>;
+type Versions = BTreeMap<String, Option<Version>>;
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+struct Version {
+    size: usize,
+    sha256: String,
+}
+
+fn digest(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(64);
+    for byte in Sha256::digest(bytes) {
+        write!(out, "{byte:02x}").unwrap();
+    }
+    out
+}
+
+fn version(bytes: Option<&[u8]>) -> Option<Version> {
+    bytes.map(|data| Version {
+        size: data.len(),
+        sha256: digest(data),
+    })
+}
+
+fn versions(files: &Files) -> Versions {
+    files
+        .iter()
+        .map(|(k, v)| (k.clone(), version(v.as_deref())))
+        .collect()
+}
+
+pub(crate) fn capture(work: &Work, dir: &Path) -> Result<Files> {
+    work.names()
+        .map(|name| {
+            let max = if name == &work.design {
+                MAX_TEXT
+            } else {
+                256 * 1024 * 1024
+            };
+            Ok((name.clone(), read(&dir.join(name), max)?))
+        })
+        .collect()
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum Status {
+    Pending,
+    Committed,
+    Cancelled,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Snapshot {
+    pub id: String,
+    work: String,
+    pub created_at: String,
+    tool: String,
+    order: u64,
+    status: Status,
+    before: Versions,
+    after: Versions,
+    pub removes: Vec<String>,
+    pub restored_id: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    snapshot: Snapshot,
+    checksum: String,
+}
+
+fn sync_dir(dir: &Path) -> Result<()> {
+    #[cfg(unix)]
+    fs::File::open(dir)?.sync_all()?;
+    #[cfg(not(unix))]
+    let _ = dir;
+    Ok(())
+}
+
+fn stage(dir: &Path, bytes: &[u8]) -> Result<NamedTempFile> {
+    let mut file = NamedTempFile::new_in(dir)?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    if read(file.path(), bytes.len() as u64)?.as_deref() != Some(bytes) {
+        return Err("No se pudo verificar la copia temporal".into());
+    }
+    Ok(file)
+}
+
+impl Snapshot {
+    pub fn new(work: &Work, history: &[Self], tool: &str) -> Result<Self> {
+        let order = history
+            .last()
+            .map_or(Some(1), |s| s.order.checked_add(1))
+            .ok_or("Historial demasiado extenso")?;
+        Ok(Self {
+            id: Uuid::new_v4().to_string(),
+            work: work.stem.clone(),
+            created_at: jiff::Timestamp::now().to_string(),
+            tool: tool.into(),
+            order,
+            status: Status::Pending,
+            before: Versions::new(),
+            after: Versions::new(),
+            removes: vec![],
+            restored_id: None,
+        })
+    }
+
+    pub fn pending(&self) -> bool {
+        self.status == Status::Pending
+    }
+    pub fn committed(&self) -> bool {
+        self.status == Status::Committed
+    }
+
+    fn save(&self, dir: &Path) -> Result<()> {
+        let path = dir.join("manifest.json");
+        check_path(&path, false)?;
+        let hash = digest(&serde_json::to_vec(self)?);
+        let bytes =
+            serde_json::to_vec_pretty(&serde_json::json!({"snapshot":self,"checksum":hash}))?;
+        stage(dir, &bytes)?.persist(path)?;
+        sync_dir(dir)
+    }
+
+    fn prior(&self, work: &Work) -> Result<Files> {
+        let dir = work.history()?.join(&self.id);
+        if !check_path(&dir, true)? {
+            return Err("No se encontró el respaldo".into());
+        }
+        let files = capture(work, &dir)?;
+        if versions(&files) != self.before {
+            return Err(format!("Respaldo corrupto '{}'", self.id).into());
+        }
+        Ok(files)
+    }
+
+    pub fn changed(&self, files: &Files) -> bool {
+        self.after != versions(files)
+    }
+}
+
+pub(crate) fn history(work: &Work, verify: bool) -> Result<Vec<Snapshot>> {
+    let dir = work.history()?;
+    let mut steps = vec![];
+    if !check_path(&dir, true)? {
+        return Ok(steps);
+    }
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let id = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| "Nombre de respaldo inválido")?;
+        if id.starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        if Uuid::parse_str(&id).is_err() || !check_path(&path, true)? {
+            return Err("Directorio de respaldo inválido".into());
+        }
+        let bytes = read(&path.join("manifest.json"), MAX_TEXT)?
+            .ok_or("Falta el manifiesto del respaldo")?;
+        let Manifest { snapshot, checksum } =
+            serde_json::from_slice(&bytes).map_err(|e| format!("Manifiesto inválido: {e}"))?;
+        if checksum != digest(&serde_json::to_vec(&snapshot)?)
+            || snapshot.id != id
+            || snapshot.work != work.stem
+            || [&snapshot.before, &snapshot.after].iter().any(|v| {
+                v.len() != work.names().count() || !work.names().all(|name| v.contains_key(name))
+            })
+        {
+            return Err("Manifiesto alterado o de otro trabajo".into());
+        }
+        if snapshot.status == Status::Cancelled {
+            continue;
+        }
+        if verify {
+            snapshot.prior(work)?;
+        }
+        steps.push(snapshot);
+    }
+    steps.sort_by_key(|s| s.order);
+    if steps
+        .windows(2)
+        .any(|w| w[0].pending() || w[0].order == w[1].order)
+    {
+        return Err("Orden del historial incoherente".into());
+    }
+    Ok(steps)
+}
+
+/// Comprueba todos los miembros antes de sustituir cualquiera de ellos.
+fn publish(
+    work: &Work,
+    from: &Files,
+    to: &Files,
+    mut before_replace: impl FnMut(usize) -> Result<()>,
+) -> Result<()> {
+    let mut prepared = Vec::new();
+    for name in work.names() {
+        if from[name] != to[name] {
+            let temp = to[name]
+                .as_deref()
+                .map(|data| stage(&work.dir, data))
+                .transpose()?;
+            prepared.push((name, temp));
+        }
+    }
+    let mut expected = versions(from);
+    for (i, (name, temp)) in prepared.into_iter().enumerate() {
+        before_replace(i)?;
+        if versions(&capture(work, &work.dir)?) != expected {
+            return Err("Conflicto: los originales cambiaron durante la operación".into());
+        }
+        let path = work.dir.join(name);
+        match temp {
+            Some(file) if from[name].is_none() => {
+                file.persist_noclobber(path)?;
+            }
+            Some(file) => {
+                let permissions = fs::metadata(&path)?.permissions();
+                if permissions.readonly() {
+                    return Err(format!("Archivo de solo lectura: {name}").into());
+                }
+                file.as_file().set_permissions(permissions)?;
+                file.persist(path)?;
+            }
+            None => fs::remove_file(path)?,
+        }
+        expected.insert(name.clone(), version(to[name].as_deref()));
+    }
+    sync_dir(&work.dir)?;
+    if capture(work, &work.dir)? != *to {
+        return Err("No se pudo verificar la pareja publicada".into());
+    }
+    Ok(())
+}
+
+fn rollback(work: &Work, step: &mut Snapshot) -> Result<()> {
+    let current = capture(work, &work.dir)?;
+    for (name, v) in versions(&current) {
+        if v != step.before[&name] && v != step.after[&name] {
+            return Err(format!(
+                "Conflicto manual en '{name}' durante la recuperación. Se conserva el respaldo {}",
+                step.id
+            )
+            .into());
+        }
+    }
+    publish(work, &current, &step.prior(work)?, |_| Ok(()))?;
+    step.status = Status::Cancelled;
+    step.save(&work.history()?.join(&step.id))
+}
+
+pub(crate) fn recover(work: &Work) -> Result<Vec<Snapshot>> {
+    let mut steps = history(work, true)?;
+    if steps.last().is_some_and(Snapshot::pending) {
+        let mut step = steps.pop().unwrap();
+        rollback(work, &mut step)?;
+    }
+    Ok(steps)
+}
+
+pub(crate) fn prepare(
+    work: &Work,
+    step: &mut Snapshot,
+    before: &Files,
+    after: &Files,
+) -> Result<()> {
+    let dir = create_history(work)?;
+    if [before, after].iter().any(|files| {
+        files.len() != work.names().count() || !work.names().all(|k| files.contains_key(k))
+    }) {
+        return Err("Los archivos no corresponden a este trabajo".into());
+    }
+    let tmp = tempfile::tempdir_in(&dir)?;
+    step.before = versions(before);
+    step.after = versions(after);
+    step.removes = work
+        .names()
+        .filter(|&name| before[name].is_none() && after[name].is_some())
+        .cloned()
+        .collect();
+    for name in work.names() {
+        if let Some(data) = &before[name] {
+            stage(tmp.path(), data)?.persist_noclobber(tmp.path().join(name))?;
+        }
+    }
+    if capture(work, tmp.path())? != *before {
+        return Err("Copia previa incompleta".into());
+    }
+    step.save(tmp.path())?;
+    fs::rename(tmp.path(), dir.join(&step.id))?;
+    sync_dir(&dir)?;
+    sync_dir(dir.parent().ok_or("Falta la carpeta de respaldos")?)?;
+    sync_dir(&work.dir)?;
+    if step.prior(work)? != *before {
+        return Err("Respaldo inválido".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn commit(
+    work: &Work,
+    mut step: Snapshot,
+    before: &Files,
+    after: &Files,
+    previous: &[Snapshot],
+    limit: usize,
+) -> Result<Snapshot> {
+    prepare(work, &mut step, before, after)?;
+    let dir = work.history()?;
+    let result = publish(work, before, after, |_| Ok(())).and_then(|()| {
+        step.status = Status::Committed;
+        step.save(&dir.join(&step.id))
+    });
+    if let Err(error) = result {
+        rollback(work, &mut step)?;
+        return Err(error);
+    }
+    for old in previous
+        .iter()
+        .take((previous.len() + 1).saturating_sub(limit.max(1)))
+    {
+        if let Err(e) = retire(work, old) {
+            eprintln!("No se pudo retirar la copia {}: {e}", old.id);
+        }
+    }
+    Ok(step)
+}
+
+fn retire(work: &Work, old: &Snapshot) -> Result<()> {
+    old.prior(work)?;
+    let root = work.history()?;
+    let dir = root.join(&old.id);
+    let retired = root.join(format!(".retired-{}", old.id));
+    fs::rename(&dir, &retired)?;
+    for name in work.names() {
+        if old.before[name].is_some() {
+            fs::remove_file(retired.join(name))?;
+        }
+    }
+    fs::remove_file(retired.join("manifest.json"))?;
+    fs::remove_dir(retired)?;
+    Ok(())
+}
+
+pub(crate) fn revert(work: &Work, id: &str, allow_remove: bool, limit: usize) -> Result<Snapshot> {
+    let steps = recover(work)?;
+    let chosen = steps
+        .iter()
+        .find(|s| s.id == id)
+        .ok_or("No existe ese respaldo para el trabajo")?;
+    let current = capture(work, &work.dir)?;
+    if steps.last().unwrap().changed(&current) {
+        return Err(
+            "Conflicto: hay cambios manuales posteriores. No se restauró ningún archivo".into(),
+        );
+    }
+    let prior = chosen.prior(work)?;
+    let removed: Vec<_> = work
+        .names()
+        .filter(|&k| prior[k].is_none() && current[k].is_some())
+        .collect();
+    if !removed.is_empty() && !allow_remove {
+        return Err(format!(
+            "La restauración retiraría {removed:?}. Para autorizarla usa confirm_removal=true"
+        )
+        .into());
+    }
+    let mut step = Snapshot::new(work, &steps, "revert_snapshot")?;
+    step.restored_id = Some(id.into());
+    commit(work, step, &current, &prior, &steps, limit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::list_snapshots;
+    use crate::paths::lock;
+    use aseprite_format::{ColorMode, SpriteBuilder};
+    use std::sync::{Arc, Barrier};
+    use std::thread;
+
+    fn pair(work: &Work, size: u16) -> Files {
+        let sprite = SpriteBuilder::new(size, size, ColorMode::Rgba).build();
+        let name = work.sprite.clone().unwrap();
+        let design = format!("## Trabajo\n- archivo: {name}\n\n## Nota manual\nTamaño {size}");
+        BTreeMap::from([
+            (name, Some(sprite)),
+            (work.design.clone(), Some(design.into_bytes())),
+        ])
+    }
+
+    #[test]
+    fn interrupted_replacement_and_conflict() -> Result<()> {
+        for conflict in [false, true] {
+            let dir = tempfile::tempdir()?;
+            let path = dir.path().join("a.aseprite");
+            let w = Work::new(&path)?;
+            let before = pair(&w, 32);
+            let after = pair(&w, 64);
+            {
+                let _guard = lock(&[&w])?;
+                let absent = capture(&w, &w.dir)?;
+                commit(
+                    &w,
+                    Snapshot::new(&w, &[], "create_canvas")?,
+                    &absent,
+                    &before,
+                    &[],
+                    30,
+                )?;
+                let mut step = Snapshot::new(&w, &history(&w, true)?, "prueba")?;
+                prepare(&w, &mut step, &before, &after)?;
+                let result = publish(&w, &before, &after, |i| {
+                    if i == 1 {
+                        Err("Interrupción simulada".into())
+                    } else {
+                        Ok(())
+                    }
+                });
+                assert!(result.is_err());
+            }
+            let mixed = capture(&w, &w.dir)?;
+            assert_eq!(mixed["a.aseprite"], after["a.aseprite"]);
+            assert_eq!(mixed[&w.design], before[&w.design]);
+            let report = list_snapshots(&path)?;
+            assert_eq!(report["snapshots"].as_array().unwrap().len(), 1);
+            assert!(report["pending"].is_string());
+            assert_eq!(capture(&w, &w.dir)?, mixed);
+            let _guard = lock(&[&w])?;
+            if conflict {
+                fs::write(w.dir.join(&w.design), "de otra aplicación")?;
+                assert!(recover(&w).is_err());
+                assert_eq!(
+                    fs::read_to_string(w.dir.join(&w.design))?,
+                    "de otra aplicación"
+                );
+                assert_eq!(capture(&w, &w.dir)?["a.aseprite"], after["a.aseprite"]);
+            } else {
+                let prior = recover(&w)?;
+                assert_eq!(capture(&w, &w.dir)?, before);
+                let restore = revert(&w, &prior[0].id, true, 30)?;
+                assert!(capture(&w, &w.dir)?.values().all(Option::is_none));
+                revert(&w, &restore.id, false, 30)?;
+                assert_eq!(capture(&w, &w.dir)?, before);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn disk_full_before_publication() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let w = Work::new(&dir.path().join("a.aseprite"))?;
+        let _guard = lock(&[&w])?;
+        let before = pair(&w, 32);
+        let after = pair(&w, 64);
+        commit(
+            &w,
+            Snapshot::new(&w, &[], "create_canvas")?,
+            &capture(&w, &w.dir)?,
+            &before,
+            &[],
+            30,
+        )?;
+        let mut step = Snapshot::new(&w, &history(&w, true)?, "prueba")?;
+        prepare(&w, &mut step, &before, &after)?;
+        assert!(
+            publish(&w, &before, &after, |_| Err(std::io::Error::from(
+                std::io::ErrorKind::StorageFull
+            )
+            .into()))
+            .is_err()
+        );
+        assert_eq!(capture(&w, &w.dir)?, before);
+        assert_eq!(recover(&w)?.len(), 1);
+        assert_eq!(step.prior(&w)?, before);
+        Ok(())
+    }
+
+    #[test]
+    fn retention_limits() -> Result<()> {
+        for limit in [0, 1, 30] {
+            let tmp = tempfile::tempdir()?;
+            let w = Work::new(&tmp.path().join("a.aseprite"))?;
+            let _guard = lock(&[&w])?;
+            for i in 1..=limit + 2 {
+                let h = history(&w, false)?;
+                commit(
+                    &w,
+                    Snapshot::new(&w, &h, "prueba")?,
+                    &capture(&w, &w.dir)?,
+                    &pair(&w, i as u16),
+                    &h,
+                    limit,
+                )?;
+            }
+            let h = history(&w, true)?;
+            assert_eq!(h.len(), limit.max(1));
+            assert_eq!(h.last().unwrap().prior(&w)?, pair(&w, limit as u16 + 1));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn opposite_copies_lock_in_the_same_order() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let paths = [tmp.path().join("A"), tmp.path().join("B")];
+        for (i, path) in paths.iter().enumerate() {
+            fs::create_dir(path)?;
+            let work = Work::new(&path.join("arte.aseprite"))?;
+            let _guard = lock(&[&work])?;
+            commit(
+                &work,
+                Snapshot::new(&work, &[], "prueba")?,
+                &capture(&work, &work.dir)?,
+                &pair(&work, 32 + i as u16),
+                &[],
+                30,
+            )?;
+        }
+        let barrier = Arc::new(Barrier::new(2));
+        let handles = [0, 1].map(|i| {
+            let start = barrier.clone();
+            let paths = paths.clone();
+            thread::spawn(move || -> Result<()> {
+                let src = Work::new(&paths[i].join("./arte.aseprite"))?;
+                let dst = Work::new(&paths[1 - i].join("arte.aseprite"))?;
+                start.wait();
+                let _guard = lock(&[&src, &dst])?;
+                let h = recover(&dst)?;
+                commit(
+                    &dst,
+                    Snapshot::new(&dst, &h, "copy_sprite")?,
+                    &capture(&dst, &dst.dir)?,
+                    &capture(&src, &src.dir)?,
+                    &h,
+                    30,
+                )?;
+                Ok(())
+            })
+        });
+        for handle in handles {
+            handle.join().unwrap()?;
+        }
+        let [a, b] = paths.map(|p| Work::new(&p.join("arte.aseprite")).unwrap());
+        assert_eq!(capture(&a, &a.dir)?, capture(&b, &b.dir)?);
+        for (i, w) in [&a, &b].iter().enumerate() {
+            let h = history(w, true)?;
+            assert_eq!(h.last().unwrap().prior(w)?, pair(w, 32 + i as u16));
+        }
+        Ok(())
+    }
+}
