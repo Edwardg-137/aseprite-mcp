@@ -10,11 +10,8 @@ use std::collections::HashSet;
 use crate::blend::blend_pixel;
 use crate::error::{AsepriteError, Result};
 use crate::types::{
-    BlendMode, CanvasRgba, Cel, CelContent, ColorMode, LayerKind, Rgba, SpriteFile, TilemapData,
-    Tileset,
+    BlendMode, CanvasRgba, CelContent, ColorMode, LayerKind, Rgba, SpriteFile, TilemapData, Tileset,
 };
-
-const MAX_LINK_DEPTH: usize = 32;
 
 #[inline]
 fn mul_un8(a: u8, b: u8) -> u8 {
@@ -72,7 +69,7 @@ impl SpriteFile {
             comp.pixels.fill(Rgba::new(255, 255, 255, 255));
         }
 
-        for offset in (1..=before).rev() {
+        for offset in (1..=before.min(frame_1_based - 1)).rev() {
             if let Some(fi) = frame_1_based.checked_sub(offset)
                 && fi >= 1
             {
@@ -81,7 +78,7 @@ impl SpriteFile {
             }
         }
 
-        for offset in (1..=after).rev() {
+        for offset in (1..=after.min(total - frame_1_based)).rev() {
             let fi = frame_1_based + offset;
             if fi <= total {
                 let ghost = self.render_frame(fi, isolated_layer)?;
@@ -108,9 +105,7 @@ impl SpriteFile {
                 total,
             });
         }
-        let layer_idx = self
-            .find_layer(layer_query)
-            .ok_or_else(|| AsepriteError::LayerNotFound(layer_query.to_string()))?;
+        let layer_idx = self.find_layer(layer_query)?;
         let layer = &self.layers[layer_idx];
         if layer.is_group() {
             return self.render_frame(frame_1_based, Some(layer_query));
@@ -118,7 +113,7 @@ impl SpriteFile {
 
         let mut canvas = CanvasRgba::new_transparent(self.width as u32, self.height as u32);
         if let Some((pos_x, pos_y, _opacity, resolved)) =
-            self.resolve_cel_for_layer(frame_1_based - 1, layer_idx, 0)
+            self.resolve_cel_for_layer(frame_1_based - 1, layer_idx)
         {
             match resolved {
                 ResolvedCelContent::Image {
@@ -163,9 +158,7 @@ impl SpriteFile {
             return Ok(self.layers.iter().map(|l| l.flags.visible).collect());
         };
 
-        let target_idx = self
-            .find_layer(query)
-            .ok_or_else(|| AsepriteError::LayerNotFound(query.to_string()))?;
+        let target_idx = self.find_layer(query)?;
 
         let mut mask = vec![false; self.layers.len()];
 
@@ -267,7 +260,7 @@ impl SpriteFile {
     fn composite_leaf_layer(&self, frame_idx: usize, layer_idx: usize, target: &mut CanvasRgba) {
         let layer = &self.layers[layer_idx];
         let Some((pos_x, pos_y, cel_opacity, resolved)) =
-            self.resolve_cel_for_layer(frame_idx, layer_idx, 0)
+            self.resolve_cel_for_layer(frame_idx, layer_idx)
         else {
             return;
         };
@@ -318,45 +311,38 @@ impl SpriteFile {
         &'a self,
         frame_idx: usize,
         layer_idx: usize,
-        depth: usize,
     ) -> Option<(i32, i32, u8, ResolvedCelContent<'a>)> {
-        if depth > MAX_LINK_DEPTH || frame_idx >= self.frames.len() {
-            return None;
+        let cel_at = |idx: usize| {
+            self.frames
+                .get(idx)?
+                .cels
+                .iter()
+                .find(|c| c.layer_index as usize == layer_idx)
+        };
+        let cel = cel_at(frame_idx)?;
+        let mut source = cel;
+        let mut current = frame_idx;
+        while let CelContent::Linked { target_frame } = source.content {
+            if target_frame as usize >= current {
+                return None;
+            }
+            current = target_frame as usize;
+            source = cel_at(current)?;
         }
-        let cel: &Cel = self.frames[frame_idx]
-            .cels
-            .iter()
-            .find(|c| c.layer_index as usize == layer_idx)?;
-
-        match &cel.content {
+        let content = match &source.content {
             CelContent::Image {
                 width,
                 height,
                 pixels_raw,
-            } => Some((
-                cel.x as i32,
-                cel.y as i32,
-                cel.opacity,
-                ResolvedCelContent::Image {
-                    width: *width,
-                    height: *height,
-                    pixels_raw,
-                },
-            )),
-            CelContent::Tilemap(tm) => Some((
-                cel.x as i32,
-                cel.y as i32,
-                cel.opacity,
-                ResolvedCelContent::Tilemap(tm),
-            )),
-            CelContent::Linked { target_frame } => {
-                // En Aseprite, un linked cel referencia la imagen y posición del cel destino,
-                // salvo que su propia opacidad/posición estén definidas en el chunk actual.
-                let (_, _, _, target_content) =
-                    self.resolve_cel_for_layer(*target_frame as usize, layer_idx, depth + 1)?;
-                Some((cel.x as i32, cel.y as i32, cel.opacity, target_content))
-            }
-        }
+            } => ResolvedCelContent::Image {
+                width: *width,
+                height: *height,
+                pixels_raw,
+            },
+            CelContent::Tilemap(tm) => ResolvedCelContent::Tilemap(tm),
+            CelContent::Linked { .. } => return None,
+        };
+        Some((cel.x as i32, cel.y as i32, cel.opacity, content))
     }
 
     fn find_tileset(&self, tileset_index: u32) -> Option<&Tileset> {
@@ -507,8 +493,12 @@ impl SpriteFile {
         let tw = target.width as i32;
         let th = target.height as i32;
 
-        for gy in 0..(tm.height_tiles as usize) {
-            for gx in 0..(tm.width_tiles as usize) {
+        for gy in 0..(tm.height_tiles as usize)
+            .min(((th - pos_y).max(0) as usize).div_ceil(tile_h as usize))
+        {
+            for gx in 0..(tm.width_tiles as usize)
+                .min(((tw - pos_x).max(0) as usize).div_ceil(tile_w as usize))
+            {
                 let cell_idx = gy * (tm.width_tiles as usize) + gx;
                 let Some(&raw_entry) = tm.tiles.get(cell_idx) else {
                     continue;

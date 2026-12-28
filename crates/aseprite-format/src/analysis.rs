@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{AsepriteError, Result};
 use crate::types::{
-    CanvasRgba, LayerKind, Rect, Rgba, SliceKey, SpriteFile, parse_frame_selection,
+    CanvasRgba, CelContent, LayerKind, Rect, Rgba, SliceKey, SpriteFile, parse_frame_selection,
 };
 
 /// Máximo de píxeles permitidos en `read_pixels` con formato `Rows` (`128 x 128`).
@@ -45,6 +45,8 @@ pub struct LayerSummary {
     pub path: String,
     pub parent: Option<String>,
     pub visible: bool,
+    pub editable: bool,
+    pub lock_movement: bool,
     pub opacity: u8,
     pub blend_mode: String,
     pub is_group: bool,
@@ -366,6 +368,8 @@ pub struct OverlapEntry {
 pub struct FrameCelAuditEntry {
     pub layer: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub linked_frame: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub bounds: Option<Rect>,
 }
 
@@ -551,6 +555,8 @@ impl SpriteFile {
                 path: l.full_path.clone(),
                 parent: l.parent_index.map(|p| self.layers[p].name.clone()),
                 visible: l.flags.visible,
+                editable: l.flags.editable,
+                lock_movement: l.flags.lock_movement,
                 opacity: l.opacity,
                 blend_mode: l.blend_mode.as_str().to_string(),
                 is_group: l.is_group(),
@@ -646,6 +652,14 @@ impl SpriteFile {
             PixelReadFormat::Rows => READ_ROWS_MAX_PIXELS,
             PixelReadFormat::Rgba => READ_RGBA_MAX_PIXELS,
         };
+        if pixel_count == 0
+            || rect.x.checked_add_unsigned(rect.width - 1).is_none()
+            || rect.y.checked_add_unsigned(rect.height - 1).is_none()
+        {
+            return Err(AsepriteError::InvalidParameter(
+                "Región vacía o fuera del rango de coordenadas".into(),
+            ));
+        }
         if pixel_count > max_allowed {
             return Err(AsepriteError::InvalidParameter(format!(
                 "La región solicitada es de {}x{} = {} píxeles; el límite para este formato es {} píxeles por consulta",
@@ -1035,6 +1049,9 @@ impl SpriteFile {
 
         let ranges_by_layer = parse_layer_ranges_map(&opts.layer_frame_ranges)?;
         let pairs = parse_overlap_pairs_list(&opts.overlap_pairs)?;
+        for name in ranges_by_layer.keys() {
+            self.find_layer(name)?;
+        }
 
         // Validar capas requeridas y cels faltantes (`validate_scene`).
         let mut missing_layers = Vec::new();
@@ -1044,21 +1061,25 @@ impl SpriteFile {
             if clean.is_empty() {
                 continue;
             }
-            if let Some(layer_idx) = self.find_layer(clean) {
-                for fi in start..=end {
-                    let has_cel = self.frames[fi - 1]
-                        .cels
-                        .iter()
-                        .any(|c| c.layer_index as usize == layer_idx);
-                    if !has_cel {
-                        missing_cels.push(MissingCelEntry {
-                            layer: clean.to_string(),
-                            frame: fi,
-                        });
-                    }
+            let layer_idx = match self.find_layer(clean) {
+                Ok(idx) => idx,
+                Err(AsepriteError::LayerNotFound(_)) => {
+                    missing_layers.push(clean.to_string());
+                    continue;
                 }
-            } else {
-                missing_layers.push(clean.to_string());
+                Err(error) => return Err(error),
+            };
+            for fi in start..=end {
+                let has_cel = self.frames[fi - 1]
+                    .cels
+                    .iter()
+                    .any(|c| c.layer_index as usize == layer_idx);
+                if !has_cel {
+                    missing_cels.push(MissingCelEntry {
+                        layer: clean.to_string(),
+                        frame: fi,
+                    });
+                }
             }
         }
 
@@ -1072,10 +1093,8 @@ impl SpriteFile {
         } else {
             let mut indices = Vec::new();
             for name in &opts.layer_names {
-                if let Some(idx) = self.find_layer(name)
-                    && !self.layers[idx].is_group()
-                    && !indices.contains(&idx)
-                {
+                let idx = self.find_layer(name)?;
+                if !self.layers[idx].is_group() && !indices.contains(&idx) {
                     indices.push(idx);
                 }
             }
@@ -1113,32 +1132,35 @@ impl SpriteFile {
 
             for &lidx in &target_layer_indices {
                 let layer = &self.layers[lidx];
-                let has_cel = frame_ref
+                let Some(cel) = frame_ref
                     .cels
                     .iter()
-                    .any(|c| c.layer_index as usize == lidx);
-                if !has_cel {
+                    .find(|c| c.layer_index as usize == lidx)
+                else {
                     continue;
-                }
+                };
 
                 let canvas = self.render_frame(fi, Some(&layer.full_path))?;
                 let drawn_bounds = canvas.shrink_bounds();
+                if opts.report_cels {
+                    frame_cel_entries.push(FrameCelAuditEntry {
+                        layer: layer.full_path.clone(),
+                        linked_frame: match cel.content {
+                            CelContent::Linked { target_frame } => Some(target_frame as usize + 1),
+                            _ => None,
+                        },
+                        bounds: if opts.report_bounds {
+                            drawn_bounds
+                        } else {
+                            None
+                        },
+                    });
+                }
                 if drawn_bounds.is_some() {
                     frame_has_active_cel = true;
                     total_cels += 1;
                     if let Some(act) = layer_activity.get_mut(&lidx) {
                         *act += 1;
-                    }
-
-                    if opts.report_cels {
-                        frame_cel_entries.push(FrameCelAuditEntry {
-                            layer: layer.full_path.clone(),
-                            bounds: if opts.report_bounds {
-                                drawn_bounds
-                            } else {
-                                None
-                            },
-                        });
                     }
 
                     // Verificar si está fuera del rango permitido por nombre o ruta completa.
@@ -1169,10 +1191,8 @@ impl SpriteFile {
 
             // Verificar solapamiento real de píxeles entre pares configurados.
             for (name_a, name_b) in &pairs {
-                let (Some(idx_a), Some(idx_b)) = (self.find_layer(name_a), self.find_layer(name_b))
-                else {
-                    continue;
-                };
+                let idx_a = self.find_layer(name_a)?;
+                let idx_b = self.find_layer(name_b)?;
                 let ca = self.render_frame(fi, Some(&self.layers[idx_a].full_path))?;
                 let cb = self.render_frame(fi, Some(&self.layers[idx_b].full_path))?;
                 let (Some(ba), Some(bb)) = (ca.shrink_bounds(), cb.shrink_bounds()) else {

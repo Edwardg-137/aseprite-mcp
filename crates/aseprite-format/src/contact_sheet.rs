@@ -629,13 +629,11 @@ impl SpriteFile {
             .map(str::trim)
             .filter(|s| !s.is_empty());
 
-        // Validar explícitamente la existencia de la capa antes de iterar.
-        if let Some(layer_name) = layer_opt
-            && self.find_layer(layer_name).is_none()
-        {
-            return Err(AsepriteError::LayerNotFound(layer_name.to_string()));
+        if self.width as usize * self.height as usize * picked.len() > 64 * 1024 * 1024 {
+            return Err(AsepriteError::InvalidParameter(
+                "Demasiados píxeles para una sola hoja. Selecciona menos fotogramas.".into(),
+            ));
         }
-
         let use_onion = opts.onion_before > 0 || opts.onion_after > 0;
         let mut rendered = Vec::with_capacity(picked.len());
         for &f in &picked {

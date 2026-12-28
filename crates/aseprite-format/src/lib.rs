@@ -91,8 +91,8 @@ mod tests {
         assert_eq!(spr.slices[0].keys[0].pivot, Some((1, 2)));
 
         // Resolución de rutas y nombres con '/'
-        assert_eq!(spr.find_layer("Personaje/Cuerpo"), Some(body as usize));
-        assert_eq!(spr.find_layer("Boceto/Oculto"), Some(hidden as usize));
+        assert_eq!(spr.find_layer("Personaje/Cuerpo").unwrap(), body as usize);
+        assert_eq!(spr.find_layer("Boceto/Oculto").unwrap(), hidden as usize);
 
         // Composición del frame 1: la capa oculta no aparece; Multiply oscurece (2,2)
         let c1 = spr.render_frame(1, None).expect("render frame 1");

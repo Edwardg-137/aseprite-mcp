@@ -1,11 +1,10 @@
 //! Decodificador binario de archivos `.aseprite` / `.ase` (especificación `0xA5E0`)
 //! y resolución jerárquica de capas por nombre o ruta `"grupo/subgrupo/capa"`.
 
-use std::collections::VecDeque;
 use std::io::Read;
 use std::path::Path;
 
-use flate2::read::ZlibDecoder;
+use flate2::{Decompress, FlushDecompress, Status};
 
 use crate::error::{AsepriteError, Result};
 use crate::types::{
@@ -95,15 +94,47 @@ impl<'a> ByteReader<'a> {
     }
 }
 
-fn decompress_zlib(compressed: &[u8], context: &'static str) -> Result<Vec<u8>> {
-    let mut decoder = ZlibDecoder::new(compressed);
-    let mut out = Vec::new();
-    decoder
-        .read_to_end(&mut out)
+const MAX_BYTES: usize = 256 * 1024 * 1024;
+
+fn pixel_bytes(
+    width: u16,
+    height: u16,
+    stride: usize,
+    count: u32,
+    budget: &mut usize,
+) -> Result<usize> {
+    let size = (width as usize * height as usize)
+        .checked_mul(stride)
+        .and_then(|n| n.checked_mul(count as usize))
+        .filter(|&n| n > 0 && n <= *budget)
+        .ok_or_else(|| {
+            AsepriteError::InvalidParameter(
+                "Dimensiones inválidas o más de 256 MiB de datos de imagen".into(),
+            )
+        })?;
+    *budget -= size;
+    Ok(size)
+}
+
+fn decompress_zlib(compressed: &[u8], expected: usize, context: &'static str) -> Result<Vec<u8>> {
+    let mut decoder = Decompress::new(true);
+    let mut out = vec![0; expected + 1];
+    let status = decoder
+        .decompress(compressed, &mut out, FlushDecompress::Finish)
         .map_err(|e| AsepriteError::Decompression {
             context,
             details: e.to_string(),
         })?;
+    if status != Status::StreamEnd
+        || decoder.total_out() != expected as u64
+        || decoder.total_in() != compressed.len() as u64
+    {
+        return Err(AsepriteError::Decompression {
+            context,
+            details: "Flujo incompleto o tamaño inesperado".into(),
+        });
+    }
+    out.truncate(expected);
     Ok(out)
 }
 
@@ -122,10 +153,13 @@ impl SpriteFile {
     /// Lee y decodifica un archivo `.aseprite` desde una ruta en disco.
     pub fn from_path(path: impl AsRef<Path>) -> Result<Self> {
         let path_ref = path.as_ref();
-        let bytes = std::fs::read(path_ref).map_err(|source| AsepriteError::Io {
-            path: path_ref.to_path_buf(),
-            source,
-        })?;
+        let mut bytes = Vec::new();
+        std::fs::File::open(path_ref)
+            .and_then(|f| f.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
+            .map_err(|source| AsepriteError::Io {
+                path: path_ref.to_owned(),
+                source,
+            })?;
         Self::from_bytes(&bytes)
     }
 
@@ -134,7 +168,13 @@ impl SpriteFile {
         let mut r = ByteReader::new(bytes);
 
         // --- Cabecera de 128 bytes ---
-        let _file_size = r.read_u32("cabecera file_size")?;
+        let file_size = r.read_u32("cabecera file_size")? as usize;
+        if bytes.len() > MAX_BYTES || file_size != bytes.len() {
+            return Err(AsepriteError::InvalidParameter(
+                "Tamaño de archivo incoherente o superior a 256 MiB".into(),
+            ));
+        }
+        let mut budget = MAX_BYTES;
         let magic = r.read_u16("cabecera magic")?;
         if magic != FILE_MAGIC {
             return Err(AsepriteError::InvalidMagic { found: magic });
@@ -142,7 +182,11 @@ impl SpriteFile {
         let num_frames = r.read_u16("cabecera num_frames")? as usize;
         let width = r.read_u16("cabecera width")?;
         let height = r.read_u16("cabecera height")?;
-        if width == 0 || height == 0 {
+        if num_frames == 0
+            || width == 0
+            || height == 0
+            || width as usize * height as usize > 16_777_216
+        {
             return Err(AsepriteError::InvalidDimensions { width, height });
         }
         let bpp = r.read_u16("cabecera color_depth")?;
@@ -224,12 +268,13 @@ impl SpriteFile {
                 100
             };
 
-            let frame_body_len = frame_bytes.saturating_sub(16);
-            let frame_slice = if frame_body_len <= r.remaining() {
-                r.read_bytes(frame_body_len, "cuerpo de frame")?
-            } else {
-                r.read_bytes(r.remaining(), "cuerpo de frame truncado")?
-            };
+            let frame_body_len =
+                frame_bytes
+                    .checked_sub(16)
+                    .ok_or(AsepriteError::UnexpectedEof {
+                        context: "cabecera de fotograma",
+                    })?;
+            let frame_slice = r.read_bytes(frame_body_len, "cuerpo de fotograma")?;
 
             let mut fr = ByteReader::new(frame_slice);
             let mut frame = Frame {
@@ -238,12 +283,14 @@ impl SpriteFile {
             };
 
             for _ in 0..chunk_count {
-                if fr.remaining() < 6 {
-                    break;
-                }
                 let chunk_size = fr.read_u32("chunk size")? as usize;
                 let chunk_type = fr.read_u16("chunk type")?;
-                let payload_len = chunk_size.saturating_sub(6).min(fr.remaining());
+                let payload_len =
+                    chunk_size
+                        .checked_sub(6)
+                        .ok_or(AsepriteError::UnexpectedEof {
+                            context: "cabecera de bloque",
+                        })?;
                 let payload = fr.read_bytes(payload_len, "chunk payload")?;
                 let mut cr = ByteReader::new(payload);
 
@@ -261,11 +308,7 @@ impl SpriteFile {
                         let kind = match layer_type {
                             1 => LayerKind::Group,
                             2 => {
-                                let ts_idx = if cr.remaining() >= 4 {
-                                    cr.read_u32("layer tileset_index")?
-                                } else {
-                                    0
-                                };
+                                let ts_idx = cr.read_u32("layer tileset_index")?;
                                 LayerKind::Tilemap {
                                     tileset_index: ts_idx,
                                 }
@@ -281,6 +324,11 @@ impl SpriteFile {
                             }
                         }
 
+                        if child_level as usize != group_stack.len() || child_level > 64 {
+                            return Err(AsepriteError::InvalidParameter(
+                                "Jerarquía de capas inválida o demasiado profunda".into(),
+                            ));
+                        }
                         let parent_index = group_stack.last().map(|&(_, idx)| idx);
                         let full_path = if let Some(pidx) = parent_index {
                             format!("{}/{}", layers[pidx].full_path, name)
@@ -288,6 +336,11 @@ impl SpriteFile {
                             name.clone()
                         };
 
+                        budget = budget.checked_sub(full_path.len()).ok_or_else(|| {
+                            AsepriteError::InvalidParameter(
+                                "Rutas de capa demasiado extensas".into(),
+                            )
+                        })?;
                         let idx = layers.len();
                         if matches!(kind, LayerKind::Group) {
                             group_stack.push((child_level, idx));
@@ -320,12 +373,22 @@ impl SpriteFile {
                         let z_index = cr.read_i16("cel z_index")?;
                         cr.skip(5, "cel reservado")?;
 
+                        if layers.get(layer_index as usize).is_none_or(Layer::is_group) {
+                            return Err(AsepriteError::InvalidParameter(
+                                "Celda sin capa de imagen o mapa".into(),
+                            ));
+                        }
                         let content = match cel_type {
                             0 => {
                                 let cw = cr.read_u16("raw cel width")?;
                                 let ch = cr.read_u16("raw cel height")?;
-                                let expected =
-                                    (cw as usize) * (ch as usize) * color_mode.bytes_per_pixel();
+                                let expected = pixel_bytes(
+                                    cw,
+                                    ch,
+                                    color_mode.bytes_per_pixel(),
+                                    1,
+                                    &mut budget,
+                                )?;
                                 let raw = cr.read_bytes(expected, "raw cel pixels")?.to_vec();
                                 CelContent::Image {
                                     width: cw,
@@ -335,13 +398,30 @@ impl SpriteFile {
                             }
                             1 => {
                                 let target_frame = cr.read_u16("linked cel frame")?;
+                                if !frames.get(target_frame as usize).is_some_and(|f| {
+                                    f.cels.iter().any(|c| c.layer_index == layer_index)
+                                }) {
+                                    return Err(AsepriteError::InvalidParameter(
+                                        "Enlace sin celda anterior en la misma capa".into(),
+                                    ));
+                                }
                                 CelContent::Linked { target_frame }
                             }
                             2 => {
                                 let cw = cr.read_u16("compressed cel width")?;
                                 let ch = cr.read_u16("compressed cel height")?;
                                 let comp = cr.read_bytes(cr.remaining(), "compressed cel data")?;
-                                let raw = decompress_zlib(comp, "cel comprimido")?;
+                                let raw = decompress_zlib(
+                                    comp,
+                                    pixel_bytes(
+                                        cw,
+                                        ch,
+                                        color_mode.bytes_per_pixel(),
+                                        1,
+                                        &mut budget,
+                                    )?,
+                                    "cel comprimido",
+                                )?;
                                 CelContent::Image {
                                     width: cw,
                                     height: ch,
@@ -358,35 +438,25 @@ impl SpriteFile {
                                 let diag_flip_mask = cr.read_u32("tilemap diag_flip")?;
                                 cr.skip(10, "tilemap reservado")?;
                                 let comp = cr.read_bytes(cr.remaining(), "tilemap compressed")?;
-                                let raw = decompress_zlib(comp, "tilemap comprimido")?;
-                                let count = (tw as usize) * (th as usize);
+                                if !matches!(bits_per_tile, 8 | 16 | 32) {
+                                    return Err(AsepriteError::InvalidParameter(
+                                        "Profundidad de mosaico inválida".into(),
+                                    ));
+                                }
+                                let count = pixel_bytes(tw, th, 4, 1, &mut budget)? / 4;
+                                let raw = decompress_zlib(
+                                    comp,
+                                    count * (bits_per_tile as usize / 8),
+                                    "mapa comprimido",
+                                )?;
                                 let mut tiles = Vec::with_capacity(count);
                                 let mut tr = ByteReader::new(&raw);
                                 for _ in 0..count {
-                                    let val = match bits_per_tile {
-                                        8 => {
-                                            if tr.remaining() >= 1 {
-                                                tr.read_u8("tile u8")? as u32
-                                            } else {
-                                                0
-                                            }
-                                        }
-                                        16 => {
-                                            if tr.remaining() >= 2 {
-                                                tr.read_u16("tile u16")? as u32
-                                            } else {
-                                                0
-                                            }
-                                        }
-                                        _ => {
-                                            if tr.remaining() >= 4 {
-                                                tr.read_u32("tile u32")?
-                                            } else {
-                                                0
-                                            }
-                                        }
-                                    };
-                                    tiles.push(val);
+                                    tiles.push(match bits_per_tile {
+                                        8 => tr.read_u8("tile u8")? as u32,
+                                        16 => tr.read_u16("tile u16")? as u32,
+                                        _ => tr.read_u32("tile u32")?,
+                                    });
                                 }
                                 CelContent::Tilemap(TilemapData {
                                     width_tiles: tw,
@@ -399,7 +469,11 @@ impl SpriteFile {
                                     tiles,
                                 })
                             }
-                            _ => continue,
+                            _ => {
+                                return Err(AsepriteError::InvalidParameter(
+                                    "Tipo de celda desconocido".into(),
+                                ));
+                            }
                         };
 
                         let cel_idx = frame.cels.len();
@@ -423,7 +497,12 @@ impl SpriteFile {
                         let first = cr.read_u32("palette first")? as usize;
                         let last = cr.read_u32("palette last")? as usize;
                         cr.skip(8, "palette reservado")?;
-                        if palette.len() < new_size {
+                        if new_size > 65536 || last >= new_size || first > last {
+                            return Err(AsepriteError::InvalidParameter(
+                                "Rango de paleta inválido".into(),
+                            ));
+                        }
+                        if palette.len() != new_size {
                             palette.resize(
                                 new_size,
                                 PaletteEntry {
@@ -432,32 +511,21 @@ impl SpriteFile {
                                 },
                             );
                         }
-                        if first <= last {
-                            for idx in first..=last {
-                                let entry_flags = cr.read_u16("palette entry flags")?;
-                                let pr = cr.read_u8("palette r")?;
-                                let pg = cr.read_u8("palette g")?;
-                                let pb = cr.read_u8("palette b")?;
-                                let pa = cr.read_u8("palette a")?;
-                                let name = if (entry_flags & 1) != 0 {
-                                    Some(cr.read_string("palette color name")?)
-                                } else {
-                                    None
-                                };
-                                if idx >= palette.len() {
-                                    palette.resize(
-                                        idx + 1,
-                                        PaletteEntry {
-                                            color: Rgba::TRANSPARENT,
-                                            name: None,
-                                        },
-                                    );
-                                }
-                                palette[idx] = PaletteEntry {
-                                    color: Rgba::new(pr, pg, pb, pa),
-                                    name,
-                                };
-                            }
+                        for entry in &mut palette[first..=last] {
+                            let entry_flags = cr.read_u16("palette entry flags")?;
+                            let pr = cr.read_u8("palette r")?;
+                            let pg = cr.read_u8("palette g")?;
+                            let pb = cr.read_u8("palette b")?;
+                            let pa = cr.read_u8("palette a")?;
+                            let name = if (entry_flags & 1) != 0 {
+                                Some(cr.read_string("palette color name")?)
+                            } else {
+                                None
+                            };
+                            *entry = PaletteEntry {
+                                color: Rgba::new(pr, pg, pb, pa),
+                                name,
+                            };
                         }
                         user_data_target = UserDataTarget::Other;
                     }
@@ -478,6 +546,11 @@ impl SpriteFile {
                                     pr = ((pr.min(63) as u16 * 255) / 63) as u8;
                                     pg = ((pg.min(63) as u16 * 255) / 63) as u8;
                                     pb = ((pb.min(63) as u16 * 255) / 63) as u8;
+                                }
+                                if color_idx >= 65536 {
+                                    return Err(AsepriteError::InvalidParameter(
+                                        "Índice de paleta inválido".into(),
+                                    ));
                                 }
                                 if color_idx >= palette.len() {
                                     palette.resize(
@@ -532,9 +605,15 @@ impl SpriteFile {
                         let name = cr.read_string("slice name")?;
                         let has_9_patches = (flags & 1) != 0;
                         let has_pivot = (flags & 2) != 0;
-                        let mut keys = Vec::with_capacity(key_count);
+                        let mut keys = Vec::new();
                         for _ in 0..key_count {
                             let kf = cr.read_u32("slice key frame")? as usize;
+                            if kf >= num_frames {
+                                return Err(AsepriteError::FrameOutOfRange {
+                                    requested: kf.saturating_add(1),
+                                    total: num_frames,
+                                });
+                            }
                             let kx = cr.read_i32("slice key x")?;
                             let ky = cr.read_i32("slice key y")?;
                             let kw = cr.read_u32("slice key w")?;
@@ -581,14 +660,23 @@ impl SpriteFile {
                         let base_index = cr.read_i16("tileset base_index")?;
                         cr.skip(14, "tileset reservado")?;
                         let name = cr.read_string("tileset name")?;
-                        if (flags & 1) != 0 && cr.remaining() >= 8 {
+                        if (flags & 1) != 0 {
                             cr.skip(8, "tileset external link")?;
                         }
-                        let pixels_raw = if (flags & 2) != 0 && cr.remaining() >= 4 {
-                            let comp_len = (cr.read_u32("tileset compressed len")? as usize)
-                                .min(cr.remaining());
+                        let pixels_raw = if (flags & 2) != 0 {
+                            let comp_len = cr.read_u32("tileset compressed len")? as usize;
                             let comp = cr.read_bytes(comp_len, "tileset compressed bytes")?;
-                            Some(decompress_zlib(comp, "tileset embebido")?)
+                            Some(decompress_zlib(
+                                comp,
+                                pixel_bytes(
+                                    tile_width,
+                                    tile_height,
+                                    color_mode.bytes_per_pixel(),
+                                    tile_count,
+                                    &mut budget,
+                                )?,
+                                "tileset embebido",
+                            )?)
                         } else {
                             None
                         };
@@ -659,9 +747,19 @@ impl SpriteFile {
                 }
             }
 
+            if fr.remaining() != 0 {
+                return Err(AsepriteError::InvalidParameter(
+                    "Cantidad de bloques incoherente".into(),
+                ));
+            }
             frames.push(frame);
         }
 
+        if r.remaining() != 0 {
+            return Err(AsepriteError::InvalidParameter(
+                "Cantidad de fotogramas incoherente".into(),
+            ));
+        }
         Ok(Self {
             width,
             height,
@@ -696,66 +794,22 @@ impl SpriteFile {
             .collect()
     }
 
-    /// Busca una capa o grupo siguiendo exactamente las reglas de Aseprite MCP:
-    /// 1. Coincidencia exacta por `name` en orden *breadth-first* (soporta nombres con `/`).
-    /// 2. Resolución de ruta `"grupo/subgrupo/capa"` probando el prefijo más largo primero.
-    pub fn find_layer(&self, query: &str) -> Option<usize> {
-        let trimmed = query.trim();
-        if trimmed.is_empty() {
-            return None;
+    /// Acepta nombres o rutas completas solo cuando identifican una capa única.
+    pub fn find_layer(&self, query: &str) -> Result<usize> {
+        let query = query.trim();
+        let mut hits = self
+            .layers
+            .iter()
+            .filter(|l| !query.is_empty() && (l.name == query || l.full_path == query));
+        let layer = hits
+            .next()
+            .ok_or_else(|| AsepriteError::LayerNotFound(query.into()))?;
+        if hits.next().is_some() {
+            return Err(AsepriteError::InvalidParameter(format!(
+                "Capa ambigua '{query}'. Especifica una ruta única."
+            )));
         }
-
-        // 1. Búsqueda en anchura (BFS) por nombre exacto.
-        let mut queue: VecDeque<usize> = self.direct_children(None).into_iter().collect();
-        while let Some(idx) = queue.pop_front() {
-            let layer = &self.layers[idx];
-            if layer.name == trimmed {
-                return Some(idx);
-            }
-            if layer.is_group() {
-                for child_idx in self.direct_children(Some(idx)) {
-                    queue.push_back(child_idx);
-                }
-            }
-        }
-
-        // 2. Resolución de ruta por `/` con backtracking (prefijo más largo primero).
-        if trimmed.contains('/') {
-            return self.walk_layer_path(None, trimmed);
-        }
-        None
-    }
-
-    fn walk_layer_path(&self, parent: Option<usize>, rest: &str) -> Option<usize> {
-        let children = self.direct_children(parent);
-        for &idx in &children {
-            if self.layers[idx].name == rest {
-                return Some(idx);
-            }
-        }
-
-        // Intentar prefijos de más largo a más corto.
-        let slash_positions: Vec<usize> = rest
-            .char_indices()
-            .filter_map(|(pos, ch)| (ch == '/').then_some(pos))
-            .collect();
-
-        for &pos in slash_positions.iter().rev() {
-            let head = &rest[..pos];
-            let tail = &rest[pos + 1..];
-            if head.is_empty() || tail.is_empty() {
-                continue;
-            }
-            for &idx in &children {
-                if self.layers[idx].is_group()
-                    && self.layers[idx].name == head
-                    && let Some(found) = self.walk_layer_path(Some(idx), tail)
-                {
-                    return Some(found);
-                }
-            }
-        }
-        None
+        Ok(layer.index)
     }
 
     /// Devuelve el conjunto de índices de capas dentro del subárbol de `root_idx` (incluyéndolo).
