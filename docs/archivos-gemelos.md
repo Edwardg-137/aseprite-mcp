@@ -203,3 +203,9 @@ Si se interrumpe una sustitución, las consultas no reparan archivos. La próxim
 ## Copia y creación
 
 Un diseño escrito antes de crear un lienzo se conserva y se respalda. Una copia nueva hereda el texto del origen y adapta el campo de archivo. Si ya hay texto en destino se conserva ese documento y se rechazan incompatibilidades de campos, estructura o maestro. El maestro enlazado debe estar disponible con el mismo contenido desde la carpeta de destino. El servidor no copia ni modifica maestros automáticamente. El registro de copia identifica el archivo de procedencia.
+
+## Derivados
+
+Al guardar una vista, exportar una secuencia o generar una hoja, el servidor devuelve `history_filename` y `snapshot_id`. Pasa ese nombre a `list_snapshots` o `revert_snapshot`. En una secuencia puede ser el nombre base indicado en la exportación, aunque los archivos resultantes tengan números. Para autorizar la retirada de archivos que antes no existían, usa `confirm_removal: true`. La restauración opera sobre el conjunto de archivos de esa versión.
+
+El historial de derivados está en `.aseprite-backups/.salidas/` dentro del directorio de destino. Sus manifiestos registran los archivos de cada operación. Una exportación conserva el sprite y el gemelo de origen byte por byte. Se requiere autorización explícita para sustituir un derivado ya existente.

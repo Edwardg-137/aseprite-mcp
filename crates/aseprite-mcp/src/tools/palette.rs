@@ -90,7 +90,7 @@ fn mode_label(mode: ColorMode) -> &'static str {
     }
 }
 
-fn rgb_of(value: &str) -> Result<Rgba, String> {
+pub(super) fn rgb_of(value: &str) -> Result<Rgba, String> {
     let hex = value.trim();
     let hex = hex.strip_prefix('#').unwrap_or(hex);
     if !matches!(hex.len(), 3 | 4 | 6 | 8) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {

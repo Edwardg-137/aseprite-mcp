@@ -4,7 +4,7 @@ Servidor MCP en Rust para crear, inspeccionar y editar cualquier tipo de pixel a
 
 **La dirección artística pertenece a cada proyecto.** El MCP no impondrá estética, orientación, perspectiva, resolución, paleta, proporciones ni nivel de detalle. Solo analizará el estilo de una imagen de referencia cuando lo pidas expresamente.
 
-**Estado actual · Desarrollo de v0.1.0.** El servidor ofrece 51 herramientas. Las consultas, la copia exacta, los diseños y el historial funcionan sin Aseprite instalado. Para crear lienzos, dibujar o ejecutar Lua configura `ASEPRITE_PATH` con la ruta del ejecutable o incorpora Aseprite a `PATH` en el entorno del servidor.
+**Estado actual · Desarrollo de v0.1.0.** El servidor ofrece 67 herramientas. Las consultas, exportaciones, copia exacta, diseños e historial funcionan sin Aseprite instalado. Para crear lienzos, editar sprites, importar capas o ejecutar Lua configura `ASEPRITE_PATH` con la ruta del ejecutable o incorpora Aseprite a `PATH` en el entorno del servidor.
 
 ## Probar el servidor local
 
@@ -22,17 +22,20 @@ En un cliente MCP con transporte `stdio`, usa la ruta absoluta a `target/release
 | Capas, tiempos y píxeles | `get_sprite_info`, `read_pixels`, `view_sprite` |
 | Color y patrones de píxeles | `get_palette`, `color_stats`, `lint_sprite`, `generate_color_ramp` |
 | Fotogramas y vínculos | `compare_frames`, `audit_animation` |
-| Mapas y pivotes | `get_tilemap`, `list_slices` |
+| Línea de tiempo y etiquetas | `add_frames`, `delete_frames`, `set_frame_duration`, `duplicate_frames`, `copy_frames`, `set_tag` |
+| Celdas y poses | `place_cel`, `offset_cels`, `tween_cels`, `oscillate_cels` |
+| Mapas y pivotes | `create_tilemap`, `edit_tiles`, `get_tilemap`, `set_slice`, `list_slices` |
 | Diseño del trabajo o del proyecto | `read_design`, `update_design` |
 | Lienzos | `create_canvas`, `copy_sprite` |
 | Capas y grupos | `add_layer`, `add_group`, `delete_layer`, `rename_layer`, `duplicate_layer`, `reorder_layer`, `set_layer_props`, `merge_layers` |
 | Dibujo | `draw_pixels`, `draw_rows`, `draw_line`, `draw_path`, `draw_rect`, `draw_ellipse`, `draw_polygon`, `fill_area`, `draw_gradient`, `draw_iso_box`, `draw_text` |
 | Transformaciones | `move_region`, `copy_region`, `erase_region`, `flip`, `rotate`, `resize_canvas`, `crop_canvas` |
 | Paleta y filtros | `set_palette`, `quantize_palette`, `replace_color`, `outline`, `dither`, `adjust_color`, `apply_convolution` |
+| Importación y exportación | `import_layer`, `export_sprite`, `export_sheet` |
 | Lua de confianza | `run_lua_script` |
 | Historial persistente | `list_snapshots`, `revert_snapshot` |
 
-Por ejemplo, llama a `read_pixels` con `{"filename":"puerto.aseprite","frame":1,"region":"3,4","format":"rgba"}` para consultar un píxel. Las rutas relativas parten del directorio de trabajo del proceso. Se admiten archivos `.aseprite` y `.ase` sin segmentos `..`. Las vistas PNG vuelven al cliente en memoria. `view_sprite` rechaza `output_filename`.
+Por ejemplo, llama a `read_pixels` con `{"filename":"puerto.aseprite","frame":1,"region":"3,4","format":"rgba"}` para consultar un píxel. Las rutas relativas parten del directorio de trabajo del proceso. Se admiten archivos `.aseprite` y `.ase` sin segmentos `..`. Las vistas PNG vuelven al cliente en memoria. `view_sprite` guarda una copia si indicas `output_filename`.
 
 Para calcular una rampa indica `base_color`, `steps` (2 a 16), `hue_shift_degrees` y `lightness_range` (0 a 1). La herramienta conserva la saturación y el canal alfa del color base. El resultado no modifica ninguna paleta.
 
@@ -49,6 +52,16 @@ Para mover o copiar indica `x`, `y`, `width`, `height`, `dest_x` y `dest_y`. El 
 `set_palette` recibe `colors` con hasta 256 colores explícitos. `confirm_global: true` autoriza un cambio de paleta indexada, una conversión de modo o una extracción global (`quantize_palette` con `action: "extract"` y `max_colors`). No se eligen paletas por defecto. `snap` aproxima los píxeles de la capa y región a la paleta actual. Los filtros locales conservan la paleta. Las convoluciones disponibles son `blur-3x3`, `sharpen-3x3`, `edges-find` y `misc-emboss`.
 
 **Lua libre tiene acceso al sistema.** Usa `run_lua_script` solo con código de confianza. Requiere `filename` de un sprite existente y `script` de hasta 65 536 bytes. `spr` y `app.activeSprite` apuntan a la copia temporal. El servidor la guarda al terminar. Los efectos externos, incluidos los accesos a rutas escritas dentro del código, quedan fuera del respaldo. No pases rutas de originales a Lua.
+
+## Animación, mapas y salidas
+
+Los rangos de fotogramas son inclusivos. Usa `set_frame_duration` para cambiar tiempos sin editar celdas. `tween_cels` rellena los intermedios y conserva las claves. Para aplicar una pose desde la estructura del gemelo, pasa `frame` y `bone_rotations` con los giros locales en grados a `place_cel`, por ejemplo `{"filename":"lampara.aseprite","frame":5,"bone_rotations":{"brazo":30}}`. Las capas vinculadas a los huesos afectados se editan en una transacción desde el fotograma de referencia. La variante con `layer` permite colocar una celda sin estructura. Los vínculos entre celdas se comprueban antes de editar.
+
+`create_tilemap` crea una capa de mapa. `edit_tiles` usa `kind: "paint"` para pintar un mosaico del tileset, o `kind: "place"` para colocar índices en el mapa. El índice 0 vacía una posición. Si el mosaico pintado se usa fuera de la capa y el rango elegidos, la herramienta indica dónde se utiliza. `set_slice` crea o edita la clave del primer fotograma y admite centro de nueve parches y pivote.
+
+`import_layer` lee `image` (PNG o GIF) y la coloca en la capa indicada por `layer`, desde `frame` y la posición `x`, `y`. Para sustituir celdas añade `overwrite: true`. Para incorporar fotogramas nuevos añade `extend_frames: true`.
+
+`export_sprite` recibe `output` para un PNG o GIF. `export_sheet` admite un PNG con un JSON opcional en `data`. Las exportaciones excluyen la guía declarada en el gemelo y la vista de trabajo la muestra según la visibilidad del sprite. Los GIF guardan los tiempos con precisión de 10 ms. Todas las salidas de una llamada van a un mismo directorio existente. Las sustituciones requieren `overwrite: true` y el resultado devuelve `history_filename` para consultar o restaurar ese respaldo por separado. [Historial de derivados](docs/archivos-gemelos.md#derivados)
 
 ## Diseños y respaldos
 

@@ -39,7 +39,7 @@ El servidor resuelve el [diseño efectivo](archivos-gemelos.md) en memoria y res
 
 La respuesta de una modificación incluye los archivos afectados, el identificador del respaldo y el resultado. Las ediciones de sprites devuelven el recuento y la caja de diferencias de la composición en todos los fotogramas. Una franja añadida o recortada cuenta completa. Un lienzo nuevo se compara con transparencia. Un cambio de duración o de nombre de capa también cuenta aunque la imagen compuesta siga igual.
 
-Las salidas PNG, GIF y hojas de sprites serán archivos derivados. Exportar dejará intactos el original y su gemelo. Se comprobarán los destinos antes de escribir para evitar sustituir los originales.
+Las salidas PNG, GIF y hojas de sprites son archivos derivados. Se codifican en memoria y se publican juntas en un directorio existente mediante el mismo manifiesto de recuperación. El historial de salida se consulta con el nombre devuelto por la exportación. Las comprobaciones de ruta rechazan rutas reservadas, alias del original y colisiones entre los destinos de una llamada. Exportar conserva el original y su gemelo byte por byte. `view_sprite` sigue disponible en memoria y acepta un destino PNG explícito.
 
 ## Límites
 
@@ -61,3 +61,5 @@ Rust resuelve la ruta de capa una sola vez y Lua usa su posición en el recorrid
 `changed_pixels` y `changed_bounds` describen la composición visible. `structure_changed` señala cambios en las medidas, las capas, las etiquetas, los slices o la paleta. El registro del gemelo incluye la acción y el alcance indicado sin copiar el código Lua. La reversión restaura ambos archivos anteriores, incluso cuando la diferencia visible es cero.
 
 El límite regional y los controles de capa se aplican a las herramientas específicas. Un script libre decide sus propias operaciones. Tiene acceso a los archivos del usuario con los permisos de Aseprite. No es un entorno aislado y no se debe ejecutar código procedente del Markdown ni de fuentes sin verificar.
+
+Las operaciones de línea de tiempo verifican los fotogramas supervivientes, los vínculos y los metadatos renumerados. Las poses usan el fotograma de referencia del gemelo, aplican giros locales de padre a hijo y verifican las capas afectadas antes de publicar. En mapas, la colocación comprueba el fotograma y las posiciones pedidas. La pintura de un mosaico comprueba sus usos en el tileset compartido. La guía enlazada se excluye de la composición exportada sin cambiar su visibilidad guardada.

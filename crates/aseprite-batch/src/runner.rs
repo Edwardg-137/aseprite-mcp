@@ -93,8 +93,17 @@ pub fn quote(value: &str) -> String {
 }
 
 pub fn execute(dir: &Path, input: Option<&[u8]>, body: &str) -> Result<(Vec<u8>, String)> {
+    execute_with_asset(dir, input, body, None)
+}
+
+pub fn execute_with_asset(
+    dir: &Path,
+    input: Option<&[u8]>,
+    body: &str,
+    asset: Option<&[u8]>,
+) -> Result<(Vec<u8>, String)> {
     let limit = timeout(&env::var("ASEPRITE_TIMEOUT_SECONDS").unwrap_or_default());
-    run(dir, input, body, Command::new(binary()?), |cmd| {
+    run(dir, input, body, asset, Command::new(binary()?), |cmd| {
         spawn(cmd, limit)
     })
 }
@@ -103,10 +112,14 @@ fn run(
     dir: &Path,
     input: Option<&[u8]>,
     body: &str,
+    asset: Option<&[u8]>,
     mut cmd: Command,
     start: impl FnOnce(&mut Command) -> Result<(bool, Vec<u8>, Vec<u8>)>,
 ) -> Result<(Vec<u8>, String)> {
     let tmp = tempfile::tempdir_in(dir)?;
+    if let Some(asset) = asset {
+        fs::write(tmp.path().join("asset.aseprite"), asset)?;
+    }
     cmd.current_dir(tmp.path()).arg("--batch");
     if let Some(data) = input {
         fs::write(tmp.path().join("input.aseprite"), data)?;
@@ -171,6 +184,7 @@ mod tests {
             dir.path(),
             Some(b"antes"),
             "local x = 1",
+            None,
             Command::new("simulado"),
             |cmd| {
                 assert_eq!(
@@ -202,7 +216,7 @@ mod tests {
             (true, DONE, "", "no produjo"),
             (true, &"x".repeat(65537), "", "truncada"),
         ] {
-            let failure = run(dir.path(), None, "", Command::new("simulado"), |_| {
+            let failure = run(dir.path(), None, "", None, Command::new("simulado"), |_| {
                 Ok((ok, out.into(), err.into()))
             })
             .unwrap_err();

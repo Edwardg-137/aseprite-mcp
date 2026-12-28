@@ -6,10 +6,12 @@ use rmcp::{
 };
 use serde::Serialize;
 
+mod animation;
 mod canvas;
 mod control;
 mod design;
 mod draw;
+mod export;
 mod filters;
 mod inspect;
 mod layers;

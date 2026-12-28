@@ -1,12 +1,17 @@
 //! Coordinación de diseños y versiones persistentes.
 
+mod animation;
+mod derivatives;
 mod diff;
 mod engine;
+mod import;
 mod journal;
+mod maps;
 mod paths;
 mod pixel_font;
 mod runner;
 mod scope;
+pub use derivatives::publish_derivatives;
 pub use engine::{copy_sprite, edit, managed};
 
 use aseprite_design::{Changes, Document, Fields, resolve};
@@ -78,6 +83,28 @@ pub fn check_pending(path: &Path) -> Result<()> {
         );
     }
     Ok(())
+}
+
+pub fn read_sprite_for_export(path: &Path) -> Result<(SpriteFile, Option<String>)> {
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("ase") || ext.eq_ignore_ascii_case("aseprite"))
+    {
+        return Err("Indica un archivo .ase o .aseprite".into());
+    }
+    let work = Work::new(path)?;
+    let name = work.sprite.as_ref().ok_or("Indica un archivo de sprite")?;
+    let source = work.dir.join(name);
+    check_pending(&source)?;
+    let design = read(&work.dir.join(&work.design), MAX_TEXT)?;
+    let files = capture(&work, &work.dir)?;
+    check_pending(&source)?;
+    if files[&work.design] != design {
+        return Err("El gemelo cambió al leer el sprite de exportación".into());
+    }
+    let doc = document(&work, &files)?;
+    let sprite = sprite(&work, &files)?.ok_or("Falta el sprite de origen")?;
+    Ok((sprite, doc.structure.and_then(|structure| structure.guide)))
 }
 
 pub fn read_design(path: &Path, request: &Fields) -> Result<Value> {
@@ -186,14 +213,13 @@ pub fn update_design(path: &Path, changes: &Changes) -> Result<Value> {
 }
 
 pub fn list_snapshots(path: &Path) -> Result<Value> {
-    let work = Work::new(path)?;
+    let work = Work::for_history(path)?;
     let steps = history(&work, true)?;
-    let current = capture(&work, &work.dir)?;
-    let changed = steps
-        .iter()
-        .rev()
-        .find(|s| s.committed())
-        .is_some_and(|s| s.changed(&current));
+    let mut changed = false;
+    if let Some(last) = steps.iter().rfind(|s| s.committed()) {
+        let members = work.with_outputs(last.outputs().cloned())?;
+        changed = last.changed(&capture(&members, &work.dir)?);
+    }
     Ok(
         json!({"snapshots":steps.iter().rev().filter(|s|s.committed()).collect::<Vec<_>>(),
         "pending":steps.iter().find(|s|s.pending()).map(|s|&s.id),"external_changes":changed}),
@@ -201,11 +227,11 @@ pub fn list_snapshots(path: &Path) -> Result<Value> {
 }
 
 pub fn revert_snapshot(path: &Path, id: &str, allow_remove: bool) -> Result<Value> {
-    let work = Work::new(path)?;
+    let work = Work::for_history(path)?;
     uuid::Uuid::parse_str(id).map_err(|_| "Identificador de respaldo inválido")?;
     let _locks = lock(&[&work])?;
     let step = journal::revert(&work, id, allow_remove, limit())?;
     Ok(
-        json!({"action":"revert_snapshot","restored_id":id,"snapshot_id":step.id,"files":work.names().collect::<Vec<_>>()}),
+        json!({"action":"revert_snapshot","restored_id":id,"snapshot_id":step.id,"files":step.outputs().collect::<Vec<_>>()}),
     )
 }

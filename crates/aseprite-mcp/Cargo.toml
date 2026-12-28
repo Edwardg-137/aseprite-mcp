@@ -11,6 +11,7 @@ aseprite-batch = { path = "../aseprite-batch" }
 aseprite-design = { path = "../aseprite-design" }
 aseprite-format = { path = "../aseprite-format" }
 base64 = "0.23"
+image = { workspace = true, features = ["gif"] }
 rmcp = { version = "3.13", default-features = false, features = ["server", "macros", "schemars", "transport-async-rw"] }
 serde.workspace = true
 serde_json.workspace = true

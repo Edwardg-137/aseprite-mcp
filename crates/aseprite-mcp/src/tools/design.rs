@@ -35,14 +35,14 @@ struct UpdateDesign {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ListSnapshots {
-    /// Sprite, gemelo o maestro del que se consulta el historial.
+    /// Sprite, gemelo, maestro o history_filename de una salida.
     filename: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RevertSnapshot {
-    /// Sprite, gemelo o maestro al que pertenece la copia.
+    /// Sprite, gemelo, maestro o history_filename de una salida.
     filename: String,
     /// Identificador del estado previo devuelto por list_snapshots.
     snapshot_id: String,

@@ -9,7 +9,9 @@ rust-version.workspace = true
 aseprite-design = { path = "../aseprite-design" }
 aseprite-format = { path = "../aseprite-format" }
 fs2 = "0.4"
+image = { workspace = true, features = ["gif"] }
 jiff = { version = "1", default-features = false, features = ["std"] }
+same-file = "1"
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"

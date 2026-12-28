@@ -1,4 +1,4 @@
-use super::{palette::FileParams, read_sprite, tool_error, tool_json};
+use super::{design::run, managed, palette::FileParams, read_sprite, tool_error, tool_json};
 use crate::AsepriteMcpServer;
 use aseprite_format::{CelContent, LayerKind, SpriteFile, TilemapData};
 use rmcp::{
@@ -8,7 +8,7 @@ use rmcp::{
     schemars::{self, JsonSchema},
     tool, tool_router,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct GetTilemapParams {
@@ -26,8 +26,129 @@ pub struct GetTilemapParams {
     #[serde(default)]
     pub row: Option<i32>,
 }
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CreateTilemap {
+    filename: String,
+    /// Nombre de la capa nueva en la raíz.
+    layer: String,
+    /// Ancho del mosaico en píxeles, de 1 a 1024.
+    tile_width: u16,
+    /// Alto del mosaico en píxeles, de 1 a 1024.
+    tile_height: u16,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TilePixel {
+    x: u16,
+    y: u16,
+    /// Color #RGB, #RRGGBB o #RRGGBBAA.
+    color: String,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TilePlacement {
+    col: i32,
+    row: i32,
+    /// Índice del mosaico. El 0 vacía esta posición.
+    tile_index: u32,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct EditTiles {
+    filename: String,
+    layer: String,
+    /// Usa paint para pintar el mosaico o place para colocar índices en el mapa.
+    kind: String,
+    /// Fotograma en base 1. Por defecto es 1.
+    frame: Option<u16>,
+    /// Último fotograma autorizado para paint, inclusive.
+    end_frame: Option<u16>,
+    /// Para paint. Usa un índice existente o el siguiente libre.
+    tile_index: Option<u32>,
+    /// Para paint. Píxeles locales al mosaico.
+    pixels: Option<Vec<TilePixel>>,
+    /// Para place. Las coordenadas de rejilla empiezan en 0.
+    tiles: Option<Vec<TilePlacement>>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SetSlice {
+    filename: String,
+    name: String,
+    /// Borra el slice completo. Omite el rectángulo, el centro y el pivote.
+    delete: Option<bool>,
+    x: Option<i32>,
+    y: Option<i32>,
+    width: Option<u32>,
+    height: Option<u32>,
+    /// Borde izquierdo del centro 9-patch relativo al slice.
+    center_x: Option<i32>,
+    /// Borde superior del centro 9-patch relativo al slice.
+    center_y: Option<i32>,
+    center_width: Option<u32>,
+    center_height: Option<u32>,
+    /// Pivote horizontal relativo al slice.
+    pivot_x: Option<i32>,
+    /// Pivote vertical relativo al slice.
+    pivot_y: Option<i32>,
+}
+
 #[tool_router(router = tiles_router, vis = "pub(crate)")]
 impl AsepriteMcpServer {
+    #[tool(
+        name = "create_tilemap",
+        description = "Crea una capa de mapa y su tileset independiente en la raíz. Ajusta la rejilla del sprite al tamaño indicado y reserva el índice 0 como mosaico vacío.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false
+        )
+    )]
+    async fn create_tilemap(
+        &self,
+        Parameters(p): Parameters<CreateTilemap>,
+    ) -> Result<CallToolResult, McpError> {
+        run(move || managed("create_tilemap", &p.filename, &p)).await
+    }
+
+    #[tool(
+        name = "edit_tiles",
+        description = "Coloca índices en la rejilla de un fotograma o pinta un mosaico del tileset. Para pintar, autoriza los fotogramas afectados con frame y end_frame. Informa si otra capa o fotograma usa ese mosaico.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true
+        )
+    )]
+    async fn edit_tiles(
+        &self,
+        Parameters(p): Parameters<EditTiles>,
+    ) -> Result<CallToolResult, McpError> {
+        run(move || managed("edit_tiles", &p.filename, &p)).await
+    }
+
+    #[tool(
+        name = "set_slice",
+        description = "Crea o actualiza la clave de un slice en el fotograma 1. Acepta los límites, el centro 9-patch y el pivote. Con delete elimina el slice completo.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false
+        )
+    )]
+    async fn set_slice(
+        &self,
+        Parameters(p): Parameters<SetSlice>,
+    ) -> Result<CallToolResult, McpError> {
+        run(move || managed("set_slice", &p.filename, &p)).await
+    }
+
     #[tool(
         name = "get_tilemap",
         description = "Lee en memoria el tamaño del tile, cuántos tiles reales hay y las columnas y filas del mapa. Si indicas col y row, también devuelve el índice de esa celda y si está volteada. No abre Aseprite.",

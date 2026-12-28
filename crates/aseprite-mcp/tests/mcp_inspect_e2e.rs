@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use aseprite_format::{ColorMode, LayerSpec, SpriteBuilder, TagDirection};
+use aseprite_format::{ColorMode, LayerSpec, Rgba, SpriteBuilder, SpriteFile, TagDirection};
 use aseprite_mcp::AsepriteMcpServer;
 use rmcp::{
     ClientHandler, ServiceExt,
@@ -147,6 +147,22 @@ async fn catalog_and_inspection() {
         "create_canvas",
         "copy_sprite",
         "revert_snapshot",
+        "add_frames",
+        "delete_frames",
+        "set_frame_duration",
+        "duplicate_frames",
+        "copy_frames",
+        "set_tag",
+        "place_cel",
+        "offset_cels",
+        "tween_cels",
+        "oscillate_cels",
+        "create_tilemap",
+        "edit_tiles",
+        "set_slice",
+        "export_sprite",
+        "export_sheet",
+        "import_layer",
     ]
     .into_iter()
     .map(str::to_owned)
@@ -159,8 +175,7 @@ async fn catalog_and_inspection() {
             schema["annotations"]["readOnlyHint"],
             matches!(
                 tool.name.as_ref(),
-                "view_sprite"
-                    | "read_pixels"
+                "read_pixels"
                     | "get_sprite_info"
                     | "color_stats"
                     | "lint_sprite"
@@ -175,11 +190,23 @@ async fn catalog_and_inspection() {
             )
         );
         assert!(schema["inputSchema"]["properties"].is_object());
-        assert!(
+        if matches!(
+            tool.name.as_ref(),
+            "export_sprite" | "export_sheet" | "view_sprite" | "import_layer"
+        ) {
+            assert_eq!(schema["annotations"]["destructiveHint"], true);
+            assert_eq!(schema["annotations"]["idempotentHint"], false);
+            assert!(
+                schema["inputSchema"]["properties"]
+                    .get("overwrite")
+                    .is_some()
+            );
+        }
+        assert_eq!(
             schema["inputSchema"]["properties"]
                 .get("output_filename")
-                .is_none()
-                || tool.name == "copy_sprite"
+                .is_some(),
+            matches!(tool.name.as_ref(), "copy_sprite" | "view_sprite")
         );
     }
 
@@ -386,7 +413,7 @@ async fn catalog_and_inspection() {
         .call_tool(
             CallToolRequestParams::new("view_sprite").with_arguments(
                 json!({
-                    "filename":sprite_str,"output_filename":sprite_path.with_extension("png")
+                    "filename":sprite_str,"output_filename":sprite_str
                 })
                 .as_object()
                 .unwrap()
@@ -449,7 +476,7 @@ fn session_with(
         &mut input,
         json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
     );
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 51);
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 67);
     let mut id = 2;
     run(&mut |name, args| {
         id += 1;
@@ -466,6 +493,396 @@ fn session_with(
 fn data(result: Value) -> Value {
     assert_ne!(result["isError"], true, "{result}");
     serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
+#[test]
+#[ignore = "Requiere ASEPRITE_PATH real"]
+fn real_phase5_cycle() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::var("ASEPRITE_PATH").unwrap();
+    let file = "ciclo.aseprite";
+    let source = dir.path().join(file);
+    let twin = dir.path().join("ciclo.design.md");
+    let mut original = (Vec::new(), Vec::new());
+    let mut snapshot = Value::Null;
+    session_with(dir.path(), &exe, |call| {
+        data(call(
+            "create_canvas",
+            json!({"filename":file,"width":16,"height":16}),
+        ));
+        data(call(
+            "add_frames",
+            json!({"filename":file,"count":7,"duration_ms":100}),
+        ));
+        for layer in ["Base", "Brazo", "Luz", "Guía", "Destello"] {
+            data(call(
+                "add_layer",
+                json!({"filename":file,"layer_name":layer}),
+            ));
+        }
+        for (layer, x, y, color) in [
+            ("Base", 6, 8, "#804020"),
+            ("Brazo", 6, 6, "#AABBCC"),
+            ("Luz", 8, 6, "#FFFF00"),
+            ("Guía", 0, 0, "#FF00FF"),
+            ("Destello", 2, 2, "#00FFFF"),
+        ] {
+            data(call(
+                "draw_pixels",
+                json!({"filename":file,"layer":layer,"frame":1,"create_if_missing":true,"pixels":[{"x":x,"y":y,"color":color}]}),
+            ));
+        }
+        data(call(
+            "update_design",
+            json!({"filename":file,"changes":{"structure":{"frame":1,"guide":"Guía","support":"base","bones":[
+                {"name":"base","pivot":[6,8],"end":[6,7],"layer":"Base"},
+                {"name":"brazo","parent":"base","pivot":[6,8],"end":[6,6],"layer":"Brazo"},
+                {"name":"luz","parent":"brazo","pivot":[6,6],"end":[8,6],"layer":"Luz"}
+            ]}}}),
+        ));
+        original = (
+            std::fs::read(&source).unwrap(),
+            std::fs::read(&twin).unwrap(),
+        );
+        let time = data(call(
+            "set_frame_duration",
+            json!({"filename":file,"start_frame":1,"end_frame":8,"duration_ms":100}),
+        ));
+        snapshot = time["snapshot_id"].clone();
+        assert_eq!(time["changed_pixels"], 0);
+        data(call(
+            "set_frame_duration",
+            json!({"filename":file,"start_frame":2,"duration_ms":110}),
+        ));
+        let time = data(call(
+            "set_frame_duration",
+            json!({"filename":file,"start_frame":2,"duration_ms":100}),
+        ));
+        assert_eq!(time["changed_pixels"], 0);
+        assert_eq!(time["structure_changed"], true);
+        for (frame, angle) in [(2, 20), (3, 40), (4, 60), (5, 90), (6, 60), (7, 0), (8, 20)] {
+            data(call(
+                "place_cel",
+                json!({"filename":file,"frame":frame,"bone_rotations":{"brazo":angle}}),
+            ));
+        }
+        data(call(
+            "copy_frames",
+            json!({"filename":file,"source_frame":1,"target_frame":5,"layers":["Destello"]}),
+        ));
+        data(call(
+            "place_cel",
+            json!({"filename":file,"frame":5,"layer":"Destello","x":10,"y":2}),
+        ));
+        data(call(
+            "tween_cels",
+            json!({"filename":file,"layer":"Destello","start_frame":1,"end_frame":5,"kind":"position","easing":"linear","create":true}),
+        ));
+        data(call(
+            "set_tag",
+            json!({"filename":file,"name":"ciclo","from_frame":1,"to_frame":8,"direction":"forward"}),
+        ));
+        let info = data(call("get_sprite_info", json!({"filename":file})));
+        assert_eq!(info["durations_ms"], json!(vec![100; 8]));
+        data(call(
+            "audit_animation",
+            json!({"filename":file,"start_frame":1,"end_frame":8,"report_cels":true}),
+        ));
+        data(call(
+            "compare_frames",
+            json!({"filename":file,"frame_a":8,"frame_b":1}),
+        ));
+        let sprite = SpriteFile::from_path(&source).unwrap();
+        assert_eq!(
+            sprite.read_raw_layer_cel(1, "Base").unwrap(),
+            sprite.read_raw_layer_cel(5, "Base").unwrap()
+        );
+        assert_ne!(
+            sprite.read_raw_layer_cel(1, "Luz").unwrap(),
+            sprite.read_raw_layer_cel(5, "Luz").unwrap()
+        );
+        assert_eq!(
+            sprite.read_raw_layer_cel(1, "Luz").unwrap(),
+            sprite.read_raw_layer_cel(7, "Luz").unwrap()
+        );
+        let pair = (
+            std::fs::read(&source).unwrap(),
+            std::fs::read(&twin).unwrap(),
+        );
+        data(call(
+            "export_sprite",
+            json!({"filename":file,"output":"ciclo.gif","tag":"ciclo"}),
+        ));
+        data(call(
+            "export_sprite",
+            json!({"filename":file,"output":"ciclo.png","frame":1}),
+        ));
+        data(call(
+            "export_sheet",
+            json!({"filename":file,"output":"hoja.png","data":"hoja.json","tag":"ciclo"}),
+        ));
+        let png = image::open(dir.path().join("ciclo.png"))
+            .unwrap()
+            .into_rgba8();
+        assert_eq!(png.get_pixel(0, 0).0, [0, 0, 0, 0]);
+        assert_eq!(sprite.render_frame(1, None).unwrap().pixels[0].a, 255);
+        use image::AnimationDecoder;
+        let gif = image::codecs::gif::GifDecoder::new(std::io::BufReader::new(
+            std::fs::File::open(dir.path().join("ciclo.gif")).unwrap(),
+        ))
+        .unwrap();
+        let frames = gif.into_frames().collect_frames().unwrap();
+        assert_eq!(frames.len(), 8);
+        assert!(
+            frames
+                .iter()
+                .all(|f| f.delay().numer_denom_ms() == (100, 1))
+        );
+        assert_eq!(std::fs::read(&source).unwrap(), pair.0);
+        assert_eq!(std::fs::read(&twin).unwrap(), pair.1);
+    });
+    session_with(dir.path(), &exe, |call| {
+        data(call(
+            "revert_snapshot",
+            json!({"filename":file,"snapshot_id":snapshot}),
+        ));
+    });
+    assert_eq!(std::fs::read(source).unwrap(), original.0);
+    assert_eq!(std::fs::read(twin).unwrap(), original.1);
+}
+
+#[test]
+#[ignore = "Requiere ASEPRITE_PATH real"]
+fn real_phase5_without_bones() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::var("ASEPRITE_PATH").unwrap();
+    let file = "destello.aseprite";
+    image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 255, 0, 255]))
+        .save(dir.path().join("luz.png"))
+        .unwrap();
+    session_with(dir.path(), &exe, |call| {
+        data(call(
+            "create_canvas",
+            json!({"filename":file,"width":16,"height":16}),
+        ));
+        data(call(
+            "add_frames",
+            json!({"filename":file,"count":2,"duration_ms":70}),
+        ));
+        data(call(
+            "add_layer",
+            json!({"filename":file,"layer_name":"Luz"}),
+        ));
+        for (frame, x) in [(1, 2), (3, 10)] {
+            data(call(
+                "import_layer",
+                json!({"filename":file,"layer":"Luz","frame":frame,"image":"luz.png","x":x,"y":2}),
+            ));
+        }
+        data(call(
+            "tween_cels",
+            json!({"filename":file,"layer":"Luz","start_frame":1,"end_frame":3,"kind":"position","easing":"linear","create":true}),
+        ));
+        let sprite = SpriteFile::from_path(dir.path().join(file)).unwrap();
+        assert_eq!(
+            sprite.read_raw_layer_cel(2, "Luz").unwrap().pixels[2 * 16 + 6],
+            Rgba::new(255, 255, 0, 255)
+        );
+        assert!(data(call("read_design", json!({"filename":file})))["structure"].is_null());
+    });
+}
+
+#[test]
+#[ignore = "Requiere ASEPRITE_PATH real"]
+fn real_phase5_maps_import() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::var("ASEPRITE_PATH").unwrap();
+    let file = "mosaico.aseprite";
+    let source = dir.path().join(file);
+    let twin = dir.path().join("mosaico.design.md");
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]))
+        .save(dir.path().join("muestra.png"))
+        .unwrap();
+    let mut encoder = image::codecs::gif::GifEncoder::new(
+        std::fs::File::create(dir.path().join("muestra.gif")).unwrap(),
+    );
+    for (r, ms) in [(64, 120), (128, 180)] {
+        encoder
+            .encode_frame(image::Frame::from_parts(
+                image::RgbaImage::from_pixel(2, 2, image::Rgba([r, 0, 0, 255])),
+                0,
+                0,
+                image::Delay::from_numer_denom_ms(ms, 1),
+            ))
+            .unwrap();
+    }
+    drop(encoder);
+    session_with(dir.path(), &exe, |call| {
+        data(call(
+            "create_canvas",
+            json!({"filename":file,"width":16,"height":16}),
+        ));
+        data(call(
+            "create_tilemap",
+            json!({"filename":file,"layer":"Mapa","tile_width":4,"tile_height":4}),
+        ));
+        data(call(
+            "edit_tiles",
+            json!({"filename":file,"layer":"Mapa","kind":"paint","tile_index":1,"pixels":[{"x":0,"y":0,"color":"#CE8022"}]}),
+        ));
+        data(call(
+            "edit_tiles",
+            json!({"filename":file,"layer":"Mapa","kind":"place","frame":1,"tiles":[{"col":1,"row":2,"tile_index":1}]}),
+        ));
+        let map = data(call(
+            "get_tilemap",
+            json!({"filename":file,"layer":"Mapa","frame":1,"col":1,"row":2}),
+        ));
+        assert_eq!(map["indice"], 1);
+        assert_eq!(
+            SpriteFile::from_path(&source)
+                .unwrap()
+                .render_frame(1, None)
+                .unwrap()
+                .get(4, 8),
+            Rgba::new(206, 128, 34, 255)
+        );
+        data(call(
+            "set_slice",
+            json!({"filename":file,"name":"Origen","x":4,"y":8,"width":4,"height":4,"pivot_x":2,"pivot_y":1}),
+        ));
+        let slices = data(call("list_slices", json!({"filename":file})));
+        assert_eq!(slices["slices"][0]["pivote"], json!({"x":2,"y":1}));
+        let before = (
+            std::fs::read(&source).unwrap(),
+            std::fs::read(&twin).unwrap(),
+        );
+        let import = data(call(
+            "import_layer",
+            json!({"filename":file,"image":"muestra.png","layer":"Imagen","x":2,"y":3}),
+        ));
+        let args = json!({"filename":file,"image":"muestra.gif","layer":"Efecto","frame":2});
+        assert_eq!(call("import_layer", args)["isError"], true);
+        data(call(
+            "import_layer",
+            json!({"filename":file,"image":"muestra.gif","layer":"Efecto","frame":2,"extend_frames":true}),
+        ));
+        let result = SpriteFile::from_path(&source).unwrap();
+        assert_eq!(result.frames[1].duration_ms, 120);
+        assert_eq!(result.frames[2].duration_ms, 180);
+        assert_eq!(
+            result.read_raw_layer_cel(1, "Imagen").unwrap().pixels[3 * 16 + 2],
+            Rgba::new(1, 2, 3, 255)
+        );
+        data(call(
+            "revert_snapshot",
+            json!({"filename":file,"snapshot_id":import["snapshot_id"]}),
+        ));
+        assert_eq!(std::fs::read(&source).unwrap(), before.0);
+        assert_eq!(std::fs::read(&twin).unwrap(), before.1);
+    });
+}
+
+#[test]
+fn stdio_exporta_derivados_y_guarda_la_vista() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use image::{AnimationDecoder, codecs::gif::GifDecoder};
+    use std::{fs, io::BufReader};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = "obra.aseprite";
+    let twin = "obra.design.md";
+    let design = "## Estructura\n- fotograma de referencia: 1\n- guía: Guía\n\n| Hueso | Padre | Pivote | Extremo | Capa |\n| --- | --- | --- | --- | --- |\n| raíz | — | (0, 0) | (1, 0) | Arte |\n";
+    let mut builder = SpriteBuilder::new(2, 1, ColorMode::Rgba);
+    let art = builder.add_layer(LayerSpec::image("Arte"));
+    builder.add_layer(LayerSpec::group("Guía"));
+    let guide = builder.add_layer(LayerSpec::image("Trazo").with_child_level(1));
+    builder.add_tag("ida", 1, 3, TagDirection::PingPongReverse);
+    let colors = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
+    for (color, time) in colors.iter().zip([33, 57, 71]) {
+        let frame = builder.add_frame(time);
+        builder.add_compressed_cel(frame, art, 0, 0, 1, 1, 255, 0, color);
+        builder.add_compressed_cel(frame, guide, 1, 0, 1, 1, 255, 0, &[255, 255, 0, 255]);
+    }
+    let original = builder.build();
+    fs::write(dir.join(source), &original).unwrap();
+    fs::write(dir.join(twin), design).unwrap();
+    fs::create_dir(dir.join("capas")).unwrap();
+
+    session(dir, |call| {
+        let pngs = data(call(
+            "export_sprite",
+            json!({"filename":source,"output":"fotograma","tag":"ida","scale":2}),
+        ));
+        assert_eq!(
+            pngs["archivos"],
+            json!(["fotograma-1.png", "fotograma-2.png", "fotograma-3.png"])
+        );
+        let png = image::open(dir.join("fotograma-1.png")).unwrap().to_rgba8();
+        assert_eq!(png.dimensions(), (4, 2));
+        assert_eq!(png.get_pixel(1, 1).0, colors[0]);
+        assert_eq!(png.get_pixel(2, 1).0[3], 0);
+
+        data(call(
+            "export_sprite",
+            json!({"filename":source,"output":"ciclo.gif","kind":"gif","tag":"ida","frame":1}),
+        ));
+        let file = fs::File::open(dir.join("ciclo.gif")).unwrap();
+        let frames = GifDecoder::new(BufReader::new(file))
+            .unwrap()
+            .into_frames()
+            .collect_frames()
+            .unwrap();
+        assert_eq!(frames.len(), 4);
+        for (frame, (color, time)) in frames.iter().zip([(2, 70), (1, 60), (0, 30), (1, 60)]) {
+            assert_eq!(frame.buffer().get_pixel(0, 0).0, colors[color]);
+            assert_eq!(frame.buffer().get_pixel(1, 0).0[3], 0);
+            assert_eq!(frame.delay().numer_denom_ms(), (time, 1));
+        }
+
+        data(call(
+            "export_sheet",
+            json!({"filename":source,"output":"hoja.png","data":"hoja.json","layout":"columns","columns":2,"padding":1}),
+        ));
+        let sheet = image::open(dir.join("hoja.png")).unwrap().to_rgba8();
+        let positions: Value =
+            serde_json::from_slice(&fs::read(dir.join("hoja.json")).unwrap()).unwrap();
+        assert_eq!(sheet.dimensions(), (5, 3));
+        assert_eq!(sheet.get_pixel(0, 2).0, colors[1]);
+        assert_eq!(positions["frames"][1]["y"], 2);
+        assert_eq!(positions["frames"][1]["duracion_ms"], 57);
+
+        let layers = data(call(
+            "export_sheet",
+            json!({"filename":source,"output":"capas","layout":"layers","include_hidden":true}),
+        ));
+        assert_eq!(
+            layers["archivos"],
+            json!([dir
+                .join("capas")
+                .join("Arte.png")
+                .strip_prefix(dir)
+                .unwrap()])
+        );
+        assert!(dir.join("capas/Arte.png").is_file());
+        assert!(!dir.join("capas/Trazo.png").exists());
+
+        let options =
+            json!({"filename":source,"output_filename":"vista.png","frames":"1","scale":1});
+        let view = call("view_sprite", options.clone());
+        assert_ne!(view["isError"], true, "{view}");
+        let image_bytes = STANDARD
+            .decode(view["content"][1]["data"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(fs::read(dir.join("vista.png")).unwrap(), image_bytes);
+        let publication: Value =
+            serde_json::from_str(view["content"][2]["text"].as_str().unwrap()).unwrap();
+        assert!(publication["snapshot_id"].is_string());
+        assert_eq!(call("view_sprite", options)["isError"], true);
+    });
+    assert_eq!(fs::read(dir.join(source)).unwrap(), original);
+    assert_eq!(fs::read_to_string(dir.join(twin)).unwrap(), design);
 }
 
 #[test]

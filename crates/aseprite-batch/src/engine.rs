@@ -61,7 +61,7 @@ pub fn copy_sprite(source: &Path, destination: &Path, overwrite: bool) -> Result
         Some(&original),
         name,
         None,
-        |_, _| {
+        |_, _, _| {
             if capture(&src, &src.dir)? != from || design(&src, &original)? != master {
                 return Err("El origen cambió durante la copia".into());
             }
@@ -80,7 +80,7 @@ pub fn edit(
     let work = target(path)?;
     let _locks = lock(&[&work])?;
     let work = target(path)?;
-    change(&work, tool, overwrite, None, scope, None, |input, _| {
+    change(&work, tool, overwrite, None, scope, None, |input, _, _| {
         runner::execute(&work.dir, input, script)
     })
 }
@@ -92,7 +92,7 @@ fn change(
     source: Option<&Document>,
     scope: &str,
     params: Option<Value>,
-    execute: impl FnOnce(Option<&[u8]>, &str) -> Result<(Vec<u8>, String)>,
+    execute: impl FnOnce(Option<&[u8]>, &str, Option<&[u8]>) -> Result<(Vec<u8>, String)>,
 ) -> Result<Value> {
     let previous = recover(work)?;
     let before = capture(work, &work.dir)?;
@@ -132,21 +132,44 @@ fn change(
     let (scope, script, area) = if let Some(p) = params {
         plan(old.as_ref().ok_or("No existe el archivo")?, doc, tool, p)?
     } else {
-        (scope.to_string(), String::new(), None)
+        (scope.to_string(), String::new(), Verification::None)
     };
     let mut step = Snapshot::new(work, &previous, tool)?;
     prepare(work, &mut step, &before)?;
     let result = (|| -> Result<_> {
-        let (bytes, stdout) = execute(if overwrite.is_none() { input } else { None }, &script)?;
+        let input = if overwrite.is_none() { input } else { None };
+        let input = match (&area, input) {
+            (Verification::Animation(animation), Some(data)) => {
+                Some(animation.prepare_input(data)?)
+            }
+            (_, data) => data.map(std::borrow::Cow::Borrowed),
+        };
+        let asset = match &area {
+            Verification::Import(import) => Some(import.asset.as_slice()),
+            _ => None,
+        };
+        let (bytes, stdout) = execute(input.as_deref(), &script, asset)?;
         let new = SpriteFile::from_bytes(&bytes)?;
         if new.layers.is_empty() || new.frames.is_empty() {
             return Err("El resultado no contiene capas o fotogramas".into());
         }
-        if let (Some(area), Some(prior)) = (&area, &old) {
-            area.verify(prior, &new)?;
+        if let Some(prior) = &old {
+            match &area {
+                Verification::None => {}
+                Verification::Local(scope) => scope.verify(prior, &new)?,
+                Verification::Animation(animation) => animation.verify(prior, &new)?,
+                Verification::Maps(maps) => maps.verify(prior, &new)?,
+                Verification::Import(import) => import.verify(prior, &new)?,
+            }
         }
+        let reference_frame = match &area {
+            Verification::Animation(animation) => animation.reference_frame(),
+            _ => None,
+        };
         if let Some(structure) = &doc.structure {
-            structure.validate(Some(&new))?;
+            if reference_frame.is_none() {
+                structure.validate(Some(&new))?;
+            }
             if let Some(guide) = &structure.guide {
                 new.find_layer(guide)?;
             }
@@ -158,12 +181,18 @@ fn change(
                 || s.slices != new.slices
                 || s.tags != new.tags
                 || s.palette != new.palette
+                || s.grid != new.grid
+                || s.tilesets != new.tilesets
         });
         let log = format!(
             "{} — {tool} · {} · respaldo {}",
             step.created_at, scope, step.id
         );
-        let text = doc.update(&Changes::default(), Some(name), Some(&new), &log)?;
+        let text = if let Some(frame) = reference_frame {
+            doc.update_reference_frame(frame, name, &new, &log)?
+        } else {
+            doc.update(&Changes::default(), Some(name), Some(&new), &log)?
+        };
         if text.len() as u64 > MAX_TEXT {
             return Err("El diseño supera 8 MiB".into());
         }
@@ -195,9 +224,23 @@ pub fn managed(path: &Path, tool: &str, p: Value) -> Result<Value> {
     let work = target(path)?;
     let _locks = lock(&[&work])?;
     let work = target(path)?;
-    change(&work, tool, None, None, "", Some(p), |input, script| {
-        runner::execute(&work.dir, input, script)
-    })
+    change(
+        &work,
+        tool,
+        None,
+        None,
+        "",
+        Some(p),
+        |input, script, asset| runner::execute_with_asset(&work.dir, input, script, asset),
+    )
+}
+
+enum Verification {
+    None,
+    Local(crate::scope::Scope),
+    Animation(crate::animation::Animation),
+    Maps(crate::maps::Maps),
+    Import(crate::import::Import),
 }
 
 fn plan(
@@ -205,7 +248,25 @@ fn plan(
     doc: &Document,
     tool: &str,
     mut p: Value,
-) -> Result<(String, String, Option<crate::scope::Scope>)> {
+) -> Result<(String, String, Verification)> {
+    let extra = if let Some(animation) = animation::plan(s, doc, tool, &mut p)? {
+        Some((
+            Verification::Animation(animation),
+            include_str!("lua/animation.lua"),
+        ))
+    } else if let Some(maps) = maps::plan(s, doc, tool, &mut p)? {
+        Some((Verification::Maps(maps), include_str!("lua/maps.lua")))
+    } else if tool == "import_layer" {
+        Some((
+            Verification::Import(import::plan(s, &mut p)?),
+            concat!(
+                include_str!("lua/pixels.lua"),
+                include_str!("lua/import.lua")
+            ),
+        ))
+    } else {
+        None
+    };
     if tool == "set_palette"
         && (s.color_mode == aseprite_format::ColorMode::Indexed || !p["color_mode"].is_null())
         && s.layers
@@ -214,7 +275,10 @@ fn plan(
     {
         return Err("La conversión afectaría capas protegidas".into());
     }
-    if p.get("frame").is_some() && !(tool == "quantize_palette" && p["action"] == "extract") {
+    if extra.is_none()
+        && p.get("frame").is_some()
+        && !(tool == "quantize_palette" && p["action"] == "extract")
+    {
         if p["frame"].is_null() {
             p["frame"] = json!(1);
         }
@@ -230,7 +294,10 @@ fn plan(
             p["layer"] = json!(layer.full_path);
         }
     }
-    for field in ["layer", "group", "parent_group", "target_layer"] {
+    for field in ["layer", "group", "parent_group", "target_layer"]
+        .into_iter()
+        .filter(|_| extra.is_none())
+    {
         if let Some(name) = p[field]
             .as_str()
             .filter(|n| !n.is_empty() || field == "layer")
@@ -258,8 +325,12 @@ fn plan(
         "group_name",
         "target_layer",
         "frame",
+        "start_frame",
         "end_frame",
         "target_frame",
+        "source_frame",
+        "duration_ms",
+        "name",
         "region",
     ]
     .iter()
@@ -298,36 +369,42 @@ fn plan(
         p["restore_blank_palette"] = json!(true);
     }
     let common = include_str!("lua/common.lua");
-    let body = match tool {
-        "add_group" | "add_layer" | "delete_layer" | "rename_layer" | "duplicate_layer"
-        | "reorder_layer" | "set_layer_props" | "merge_layers" => include_str!("lua/layers.lua"),
-        "draw_pixels" | "draw_rows" | "draw_line" | "draw_path" | "draw_rect" | "draw_ellipse"
-        | "draw_polygon" | "fill_area" | "draw_gradient" | "draw_iso_box" | "draw_text" => {
-            concat!(include_str!("lua/pixels.lua"), include_str!("lua/draw.lua"))
-        }
-        "move_region" | "copy_region" | "erase_region" | "flip" | "rotate" | "resize_canvas"
-        | "crop_canvas" => concat!(
-            include_str!("lua/pixels.lua"),
-            include_str!("lua/transform.lua")
-        ),
-        "set_palette" | "quantize_palette" | "replace_color" | "outline" | "dither"
-        | "adjust_color" | "apply_convolution" => concat!(
-            include_str!("lua/pixels.lua"),
-            include_str!("lua/hsl.lua"),
-            include_str!("lua/filters.lua")
-        ),
-        _ => return Err("Herramienta desconocida".into()),
+    let (verification, body) = if let Some(extra) = extra {
+        extra
+    } else {
+        let body = match tool {
+            "add_group" | "add_layer" | "delete_layer" | "rename_layer" | "duplicate_layer"
+            | "reorder_layer" | "set_layer_props" | "merge_layers" => {
+                include_str!("lua/layers.lua")
+            }
+            "draw_pixels" | "draw_rows" | "draw_line" | "draw_path" | "draw_rect"
+            | "draw_ellipse" | "draw_polygon" | "fill_area" | "draw_gradient" | "draw_iso_box"
+            | "draw_text" => {
+                concat!(include_str!("lua/pixels.lua"), include_str!("lua/draw.lua"))
+            }
+            "move_region" | "copy_region" | "erase_region" | "flip" | "rotate"
+            | "resize_canvas" | "crop_canvas" => concat!(
+                include_str!("lua/pixels.lua"),
+                include_str!("lua/transform.lua")
+            ),
+            "set_palette" | "quantize_palette" | "replace_color" | "outline" | "dither"
+            | "adjust_color" | "apply_convolution" => concat!(
+                include_str!("lua/pixels.lua"),
+                include_str!("lua/hsl.lua"),
+                include_str!("lua/filters.lua")
+            ),
+            _ => return Err("Herramienta desconocida".into()),
+        };
+        let verification = crate::scope::Scope::from_params(s, tool, &p)?
+            .map_or(Verification::None, Verification::Local);
+        (verification, body)
     };
     let script = format!(
         "local op={}\nlocal p=json.decode({})\n{common}\n{body}",
         runner::quote(tool),
         runner::quote(&p.to_string())
     );
-    Ok((
-        scope,
-        script,
-        crate::scope::Scope::from_params(s, tool, &p)?,
-    ))
+    Ok((scope, script, verification))
 }
 
 #[cfg(test)]
@@ -349,7 +426,7 @@ mod tests {
         fs::write(&path, sample())?;
         let _guard = lock(&[&w])?;
         for failure in 0..3 {
-            let result = change(&w, "prueba", None, None, "Arte", None, |input, _| {
+            let result = change(&w, "prueba", None, None, "Arte", None, |input, _, _| {
                 let h = history(&w, true)?;
                 assert!(h.last().unwrap().pending());
                 assert_eq!(input, Some(sample().as_slice()));
@@ -378,7 +455,7 @@ mod tests {
         let w = target(&path)?;
         let _guard = lock(&[&w])?;
         let args = json!({"frame":1,"layer":"Arte","region":"0,0,2,2"});
-        let err = change(&w, "draw_pixels", None, None, "", Some(args), |_, _| {
+        let err = change(&w, "draw_pixels", None, None, "", Some(args), |_, _, _| {
             let mut b = SpriteBuilder::new(4, 4, ColorMode::Rgba);
             let l = b.add_layer(LayerSpec::image("Arte"));
             let f = b.add_frame(100);

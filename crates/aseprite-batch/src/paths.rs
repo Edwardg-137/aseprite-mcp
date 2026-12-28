@@ -6,13 +6,15 @@ use std::path::{Component, Path, PathBuf};
 
 pub(crate) const BACKUPS: &str = ".aseprite-backups";
 pub(crate) const MAX_TEXT: u64 = 8 * 1024 * 1024;
+pub(crate) const OUTPUT_PREFIX: &str = ".salida-";
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Work {
     pub dir: PathBuf,
     pub stem: String,
     pub sprite: Option<String>,
     pub design: String,
+    pub outputs: Option<Vec<String>>,
 }
 
 fn check_name(name: &str) -> Result<()> {
@@ -80,7 +82,7 @@ fn ensure_dir(path: &Path) -> Result<()> {
 }
 
 impl Work {
-    pub fn new(path: &Path) -> Result<Self> {
+    fn parent_and_name(path: &Path) -> Result<(PathBuf, &str)> {
         if path.components().any(|c| matches!(c, Component::ParentDir)) {
             return Err("Ruta inválida o con segmentos '..'".into());
         }
@@ -101,6 +103,11 @@ impl Work {
             .and_then(|s| s.to_str())
             .ok_or("Falta el nombre de archivo")?;
         check_name(raw)?;
+        Ok((dir, raw))
+    }
+
+    pub(crate) fn resolve(path: &Path) -> Result<(PathBuf, String)> {
+        let (dir, raw) = Self::parent_and_name(path)?;
         let target = dir.join(raw);
         let canonical = if check_path(&target, false)? {
             target.canonicalize()?
@@ -111,6 +118,11 @@ impl Work {
             .file_name()
             .and_then(|s| s.to_str())
             .ok_or("Nombre inválido")?;
+        Ok((dir, name.to_owned()))
+    }
+
+    pub fn new(path: &Path) -> Result<Self> {
+        let (dir, name) = Self::resolve(path)?;
         let design_stem = name.strip_suffix(".design.md");
         let stem = if let Some(s) = design_stem {
             s
@@ -131,7 +143,7 @@ impl Work {
             if check_path(&dir.join(&candidate), false)? {
                 if master
                     || sprite.is_some()
-                    || design_stem.is_none() && !candidate.eq_ignore_ascii_case(name)
+                    || design_stem.is_none() && !candidate.eq_ignore_ascii_case(&name)
                 {
                     return Err("Colisión de nombres entre sprites, gemelo o maestro".into());
                 }
@@ -150,13 +162,14 @@ impl Work {
                 return Err("Nombre reservado para master-<nombre>.design.md".into());
             }
         } else if design_stem.is_none() {
-            sprite = Some(name.to_owned());
+            sprite = Some(name.clone());
         }
         let mut work = Self {
             dir,
             stem: stem.into(),
             sprite,
             design,
+            outputs: None,
         };
         if !master && work.sprite.is_none() {
             if let Some(name) = crate::journal::previous_sprite(&work)? {
@@ -178,6 +191,49 @@ impl Work {
         Ok(work)
     }
 
+    pub fn output(path: &Path) -> Result<Self> {
+        let (dir, name) = Self::parent_and_name(path)?;
+        check_output_name(name)?;
+        #[cfg(not(windows))]
+        let name = name.to_owned();
+        #[cfg(windows)]
+        let name = name.to_lowercase();
+        Ok(Self {
+            dir,
+            stem: name,
+            sprite: None,
+            design: String::new(),
+            outputs: Some(Vec::new()),
+        })
+    }
+
+    pub fn for_history(path: &Path) -> Result<Self> {
+        if path
+            .extension()
+            .and_then(|s| s.to_str())
+            .is_some_and(is_output_ext)
+        {
+            Self::output(path)
+        } else {
+            Self::new(path)
+        }
+    }
+
+    pub fn with_outputs(&self, names: impl Iterator<Item = String>) -> Result<Self> {
+        let mut work = self.clone();
+        if self.outputs.is_some() {
+            let names = names.collect::<Vec<_>>();
+            if names.is_empty() || names.len() > 512 {
+                return Err("Se requieren entre 1 y 512 archivos derivados".into());
+            }
+            for name in &names {
+                check_output_name(name)?;
+            }
+            work.outputs = Some(names);
+        }
+        Ok(work)
+    }
+
     pub fn master(&self, name: &str) -> Result<Work> {
         check_name(name)?;
         if self.sprite.is_none() || !name.starts_with("master-") || !name.ends_with(".design.md") {
@@ -187,16 +243,62 @@ impl Work {
     }
 
     pub fn names(&self) -> impl Iterator<Item = &String> {
-        self.sprite.iter().chain(std::iter::once(&self.design))
+        self.sprite
+            .iter()
+            .chain((self.outputs.is_none()).then_some(&self.design))
+            .chain(self.outputs.iter().flatten())
     }
 
     pub fn history(&self) -> Result<PathBuf> {
         let root = self.dir.join(BACKUPS);
         check_path(&root, true)?;
-        let path = root.join(&self.stem);
+        let path = if self.outputs.is_some() {
+            let root = root.join(".salidas");
+            check_path(&root, true)?;
+            root.join(format!("{OUTPUT_PREFIX}{}", self.stem))
+        } else {
+            root.join(&self.stem)
+        };
         check_path(&path, true)?;
         Ok(path)
     }
+}
+
+fn is_output_ext(ext: &str) -> bool {
+    ["png", "gif", "json"]
+        .iter()
+        .any(|allowed| ext.eq_ignore_ascii_case(allowed))
+}
+
+fn check_output_name(name: &str) -> Result<()> {
+    check_name(name)?;
+    let (stem, ext) = name
+        .rsplit_once('.')
+        .ok_or("Falta la extensión de salida")?;
+    if !is_output_ext(ext) || stem.is_empty() || windows_device(stem) {
+        return Err(format!("Nombre de salida no permitido: '{name}'").into());
+    }
+    Ok(())
+}
+
+fn windows_device(stem: &str) -> bool {
+    let stem = stem
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || ["COM", "LPT"].iter().any(|prefix| {
+        stem.strip_prefix(prefix).is_some_and(|n| {
+            matches!(
+                n,
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        })
+    })
 }
 
 /// Un bloqueo por directorio protege también el maestro compartido y los alias.
@@ -224,6 +326,9 @@ pub(crate) fn lock(works: &[&Work]) -> Result<Vec<File>> {
 
 pub(crate) fn create_history(work: &Work) -> Result<PathBuf> {
     let path = work.history()?;
+    if work.outputs.is_some() {
+        ensure_dir(&work.dir.join(BACKUPS).join(".salidas"))?;
+    }
     ensure_dir(&path)?;
     Ok(path)
 }

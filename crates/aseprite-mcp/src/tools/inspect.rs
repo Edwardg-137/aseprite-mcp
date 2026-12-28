@@ -15,7 +15,7 @@ use rmcp::{
 use serde::Deserialize;
 
 use crate::AsepriteMcpServer;
-use crate::tools::{read_sprite, tool_error, tool_json};
+use crate::tools::{export::ensure_extension, read_sprite, tool_error, tool_json};
 
 // Esquemas de entrada (JSON Schema en español)
 
@@ -60,6 +60,14 @@ pub struct ViewSpriteParams {
     /// Opacidad `0..=255` de los fantasmas *onion-skin* cuando `onion_before` u `onion_after` > 0 (por defecto `100`).
     #[serde(default)]
     pub onion_opacity: Option<u8>,
+
+    /// Ruta PNG opcional para guardar la misma vista que recibe el cliente.
+    #[serde(default)]
+    pub output_filename: Option<String>,
+
+    /// Autoriza sustituir la vista que ya existe en el destino, con respaldo.
+    #[serde(default)]
+    pub overwrite: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
@@ -206,11 +214,11 @@ pub struct AuditAnimationParams {
 impl AsepriteMcpServer {
     #[tool(
         name = "view_sprite",
-        description = "Visualiza frames de un sprite .aseprite como una hoja de contacto PNG nítida con fondo checkerboard, cuadrícula de píxeles (reforzada cada 8 px), reglas de coordenadas globales y modo onion-skin opcional. Devuelve la imagen en memoria sin guardar archivos.",
+        description = "Devuelve una hoja de contacto PNG con fondo checkerboard, cuadrícula, reglas de coordenadas y modo onion-skin opcional. Guarda la misma vista si indicas output_filename y requiere overwrite para sustituir el destino.",
         annotations(
-            read_only_hint = true,
-            destructive_hint = false,
-            idempotent_hint = true
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false
         )
     )]
     async fn view_sprite(
@@ -291,10 +299,31 @@ impl AsepriteMcpServer {
         }
 
         let b64 = BASE64_STANDARD.encode(&output.png_bytes);
-        Ok(CallToolResult::success(vec![
+        let mut content = vec![
             ContentBlock::text(summary),
             ContentBlock::image(b64, "image/png"),
-        ]))
+        ];
+        if let Some(filename) = params.output_filename.as_deref() {
+            let path = match ensure_extension(filename, "png") {
+                Ok(path) => path,
+                Err(error) => return tool_error(error),
+            };
+            let report = tokio::task::spawn_blocking(move || {
+                aseprite_batch::publish_derivatives(
+                    Path::new(&params.filename),
+                    &path,
+                    vec![(path.clone(), output.png_bytes)],
+                    params.overwrite == Some(true),
+                )
+            })
+            .await;
+            match report {
+                Ok(Ok(report)) => content.push(ContentBlock::text(report.to_string())),
+                Ok(Err(error)) => return tool_error(error.to_string()),
+                Err(error) => return tool_error(format!("Se interrumpió el guardado: {error}")),
+            }
+        }
+        Ok(CallToolResult::success(content))
     }
 
     #[tool(

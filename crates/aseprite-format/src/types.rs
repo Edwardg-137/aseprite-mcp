@@ -478,7 +478,7 @@ pub struct Slice {
 }
 
 /// Definición de *tileset* embebido en el sprite.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tileset {
     pub id: u32,
     pub name: String,

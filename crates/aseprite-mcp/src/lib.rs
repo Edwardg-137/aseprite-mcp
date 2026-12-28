@@ -25,7 +25,9 @@ impl Default for AsepriteMcpServer {
                 + Self::filters_router()
                 + Self::transform_router()
                 + Self::draw_router()
-                + Self::layers_router(),
+                + Self::layers_router()
+                + Self::animation_router()
+                + Self::export_router(),
         }
     }
 }

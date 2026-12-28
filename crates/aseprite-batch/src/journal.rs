@@ -3,7 +3,12 @@ use crate::Result;
 use crate::paths::{MAX_TEXT, Work, check_path, create_history, read};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, fs, io::Write, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 
@@ -40,14 +45,21 @@ fn versions(files: &Files) -> Versions {
 }
 
 pub(crate) fn capture(work: &Work, dir: &Path) -> Result<Files> {
+    let mut remaining = 256 * 1024 * 1024;
     work.names()
         .map(|name| {
-            let max = if name == &work.design {
+            let max = if work.outputs.is_some() {
+                remaining
+            } else if name == &work.design {
                 MAX_TEXT
             } else {
                 256 * 1024 * 1024
             };
-            Ok((name.clone(), read(&dir.join(name), max)?))
+            let data = read(&dir.join(name), max)?;
+            if work.outputs.is_some() {
+                remaining -= data.as_ref().map_or(0, |bytes| bytes.len() as u64);
+            }
+            Ok((name.clone(), data))
         })
         .collect()
 }
@@ -100,6 +112,14 @@ fn stage(dir: &Path, bytes: &[u8]) -> Result<NamedTempFile> {
     Ok(file)
 }
 
+fn snapshot_data(work: &Work, dir: &Path) -> PathBuf {
+    if work.outputs.is_some() {
+        dir.join("archivos")
+    } else {
+        dir.to_owned()
+    }
+}
+
 impl Snapshot {
     pub fn new(work: &Work, history: &[Self], tool: &str) -> Result<Self> {
         let order = history
@@ -138,11 +158,16 @@ impl Snapshot {
     }
 
     fn prior(&self, work: &Work) -> Result<Files> {
+        let work = work.with_outputs(self.before.keys().cloned())?;
         let dir = work.history()?.join(&self.id);
         if !check_path(&dir, true)? {
             return Err("No se encontró el respaldo".into());
         }
-        let files = capture(work, &dir)?;
+        let data = snapshot_data(&work, &dir);
+        if !check_path(&data, true)? {
+            return Err("Faltan los archivos respaldados".into());
+        }
+        let files = capture(&work, &data)?;
         if versions(&files) != self.before {
             return Err(format!("Respaldo corrupto '{}'", self.id).into());
         }
@@ -151,6 +176,21 @@ impl Snapshot {
 
     pub fn changed(&self, files: &Files) -> bool {
         self.after != versions(files)
+    }
+
+    pub fn tracked(steps: &[Self], files: &Files) -> bool {
+        files.iter().all(|(name, data)| {
+            steps
+                .iter()
+                .rev()
+                .filter(|s| s.committed())
+                .find_map(|s| s.after.get(name))
+                .is_some_and(|expected| *expected == version(data.as_deref()))
+        })
+    }
+
+    pub fn outputs(&self) -> impl Iterator<Item = &String> {
+        self.before.keys()
     }
 }
 
@@ -170,6 +210,7 @@ pub(crate) fn previous_sprite(work: &Work) -> Result<Option<String>> {
 pub(crate) fn history(work: &Work, verify: bool) -> Result<Vec<Snapshot>> {
     let steps = manifests(work)?;
     for snapshot in &steps {
+        let work = work.with_outputs(snapshot.before.keys().cloned())?;
         let valid = |v: &Versions| {
             v.len() == work.names().count() && work.names().all(|name| v.contains_key(name))
         };
@@ -179,7 +220,7 @@ pub(crate) fn history(work: &Work, verify: bool) -> Result<Vec<Snapshot>> {
             return Err("Destinos de respaldo incompatibles con este trabajo".into());
         }
         if verify {
-            snapshot.prior(work)?;
+            snapshot.prior(&work)?;
         }
     }
     Ok(steps)
@@ -280,7 +321,8 @@ fn rollback(work: &Work, step: &mut Snapshot) -> Result<()> {
     if step.after.is_empty() {
         return cancel(work, step);
     }
-    let current = capture(work, &work.dir)?;
+    let work = work.with_outputs(step.before.keys().cloned())?;
+    let current = capture(&work, &work.dir)?;
     for (name, v) in versions(&current) {
         if v != step.before[&name] && v != step.after[&name] {
             return Err(format!(
@@ -290,8 +332,30 @@ fn rollback(work: &Work, step: &mut Snapshot) -> Result<()> {
             .into());
         }
     }
-    publish(work, &current, &step.prior(work)?, |_| Ok(()))?;
-    cancel(work, step)
+    publish(&work, &current, &step.prior(&work)?, |_| Ok(()))?;
+    cancel(&work, step)
+}
+
+pub(crate) fn recover_outputs(dir: &Path) -> Result<()> {
+    let root = dir.join(crate::paths::BACKUPS).join(".salidas");
+    if check_path(&root, true)? {
+        for entry in fs::read_dir(root)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(anchor) = name
+                .to_str()
+                .and_then(|name| name.strip_prefix(crate::paths::OUTPUT_PREFIX))
+            else {
+                continue;
+            };
+            let work = Work::output(&dir.join(anchor))?;
+            let mut steps = history(&work, false)?;
+            if steps.last().is_some_and(Snapshot::pending) {
+                rollback(&work, &mut steps.pop().unwrap())?;
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn cancel(work: &Work, step: &mut Snapshot) -> Result<()> {
@@ -311,15 +375,20 @@ pub(crate) fn recover(work: &Work) -> Result<Vec<Snapshot>> {
 pub(crate) fn prepare(work: &Work, step: &mut Snapshot, before: &Files) -> Result<()> {
     let dir = create_history(work)?;
     let tmp = tempfile::tempdir_in(&dir)?;
+    let data = snapshot_data(work, tmp.path());
+    if work.outputs.is_some() {
+        fs::create_dir(&data)?;
+    }
     step.before = versions(before);
     for name in work.names() {
-        if let Some(data) = &before[name] {
-            stage(tmp.path(), data)?.persist_noclobber(tmp.path().join(name))?;
+        if let Some(bytes) = &before[name] {
+            stage(&data, bytes)?.persist_noclobber(data.join(name))?;
         }
     }
-    if capture(work, tmp.path())? != *before {
+    if capture(work, &data)? != *before {
         return Err("Copia previa incompleta".into());
     }
+    sync_dir(&data)?;
     step.save(tmp.path())?;
     fs::rename(tmp.path(), dir.join(&step.id))?;
     sync_dir(&dir)?;
@@ -391,14 +460,19 @@ pub(crate) fn finish(
 
 fn retire(work: &Work, old: &Snapshot) -> Result<()> {
     old.prior(work)?;
+    let work = work.with_outputs(old.before.keys().cloned())?;
     let root = work.history()?;
     let dir = root.join(&old.id);
     let retired = root.join(format!(".retired-{}", old.id));
     fs::rename(&dir, &retired)?;
+    let data = snapshot_data(&work, &retired);
     for name in work.names() {
         if old.before[name].is_some() {
-            fs::remove_file(retired.join(name))?;
+            fs::remove_file(data.join(name))?;
         }
+    }
+    if work.outputs.is_some() {
+        fs::remove_dir(data)?;
     }
     fs::remove_file(retired.join("manifest.json"))?;
     fs::remove_dir(retired)?;
@@ -406,18 +480,27 @@ fn retire(work: &Work, old: &Snapshot) -> Result<()> {
 }
 
 pub(crate) fn revert(work: &Work, id: &str, allow_remove: bool, limit: usize) -> Result<Snapshot> {
+    if work.outputs.is_some() {
+        recover_outputs(&work.dir)?;
+    }
     let steps = recover(work)?;
     let chosen = steps
         .iter()
         .find(|s| s.id == id)
         .ok_or("No existe ese respaldo para el trabajo")?;
-    let current = capture(work, &work.dir)?;
-    if steps.last().unwrap().changed(&current) {
+    let work = work.with_outputs(chosen.before.keys().cloned())?;
+    let current = capture(&work, &work.dir)?;
+    let intact = if work.outputs.is_some() {
+        Snapshot::tracked(&steps, &current)
+    } else {
+        !steps.last().unwrap().changed(&current)
+    };
+    if !intact {
         return Err(
             "Conflicto: hay cambios manuales posteriores. No se restauró ningún archivo".into(),
         );
     }
-    let prior = chosen.prior(work)?;
+    let prior = chosen.prior(&work)?;
     let removed: Vec<_> = work
         .names()
         .filter(|&k| prior[k].is_none() && current[k].is_some())
@@ -428,9 +511,9 @@ pub(crate) fn revert(work: &Work, id: &str, allow_remove: bool, limit: usize) ->
         )
         .into());
     }
-    let mut step = Snapshot::new(work, &steps, "revert_snapshot")?;
+    let mut step = Snapshot::new(&work, &steps, "revert_snapshot")?;
     step.restored_id = Some(id.into());
-    commit(work, step, &current, &prior, &steps, limit)
+    commit(&work, step, &current, &prior, &steps, limit)
 }
 
 #[cfg(test)]
@@ -509,6 +592,46 @@ mod tests {
                 assert_eq!(capture(&w, &w.dir)?, before);
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn recupera_derivados_interrumpidos_antes_de_otra_publicacion() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let anchor = dir.path().join("hoja.png");
+        let work = Work::output(&anchor)?
+            .with_outputs(["hoja.png".into(), "hoja.json".into()].into_iter())?;
+        let art = dir.path().join("hoja.aseprite");
+        fs::write(&art, b"sprite")?;
+        fs::write(&anchor, b"anterior")?;
+        let before = capture(&work, dir.path())?;
+        let after = Files::from([
+            ("hoja.png".into(), Some(vec![1])),
+            ("hoja.json".into(), Some(vec![2])),
+        ]);
+        {
+            let _lock = lock(&[&work])?;
+            let mut step = Snapshot::new(&work, &[], "publish_derivatives")?;
+            prepare(&work, &mut step, &before)?;
+            record_result(&work, &mut step, &before, &after)?;
+            assert!(
+                publish(&work, &before, &after, |i| {
+                    if i == 1 {
+                        Err("Interrupción simulada".into())
+                    } else {
+                        Ok(())
+                    }
+                })
+                .is_err()
+            );
+        }
+        assert!(list_snapshots(&anchor)?["pending"].is_string());
+        assert_ne!(capture(&work, dir.path())?, before);
+        let _lock = lock(&[&work])?;
+        recover_outputs(dir.path())?;
+        assert!(list_snapshots(&anchor)?["pending"].is_null());
+        assert_eq!(capture(&work, dir.path())?, before);
+        assert_eq!(fs::read(art)?, b"sprite");
         Ok(())
     }
 

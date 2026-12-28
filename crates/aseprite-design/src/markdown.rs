@@ -238,6 +238,33 @@ impl Document<'_> {
         sprite: Option<&SpriteFile>,
         log: &str,
     ) -> Result<String> {
+        self.update_fields(changes, filename, sprite, log, None)
+    }
+
+    pub fn update_reference_frame(
+        &self,
+        frame: usize,
+        filename: &str,
+        sprite: &SpriteFile,
+        log: &str,
+    ) -> Result<String> {
+        self.update_fields(
+            &Changes::default(),
+            Some(filename),
+            Some(sprite),
+            log,
+            Some(frame),
+        )
+    }
+
+    fn update_fields(
+        &self,
+        changes: &Changes,
+        filename: Option<&str>,
+        sprite: Option<&SpriteFile>,
+        log: &str,
+        reference_frame: Option<usize>,
+    ) -> Result<String> {
         if self.is_master
             && (changes.master.is_some()
                 || changes.structure.is_some()
@@ -332,6 +359,15 @@ impl Document<'_> {
         };
         if let Some(file) = filename {
             set_field("Trabajo", "archivo", single(file)?);
+        }
+        if let Some(frame) = reference_frame {
+            let mut structure = self
+                .structure
+                .clone()
+                .ok_or("No hay estructura que renumerar")?;
+            structure.frame = frame;
+            structure.validate(sprite)?;
+            set_field("Estructura", "fotograma de referencia", &frame.to_string());
         }
         if let Some(master) = &changes.master {
             if !master.is_empty() {
