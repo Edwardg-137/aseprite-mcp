@@ -188,7 +188,15 @@ pub fn managed(path: &Path, tool: &str, mut p: Value) -> Result<Value> {
     recover(&work)?;
     let files = capture(&work, &work.dir)?;
     let s = sprite(&work, &files)?.ok_or("No existe el archivo")?;
-    if p.get("frame").is_some() {
+    if tool == "set_palette"
+        && (s.color_mode == aseprite_format::ColorMode::Indexed || !p["color_mode"].is_null())
+        && s.layers
+            .iter()
+            .any(|l| !l.flags.editable || l.flags.reference || l.is_tilemap())
+    {
+        return Err("La conversión afectaría capas protegidas".into());
+    }
+    if p.get("frame").is_some() && !(tool == "quantize_palette" && p["action"] == "extract") {
         if p["frame"].is_null() {
             p["frame"] = json!(1);
         }
@@ -261,6 +269,7 @@ pub fn managed(path: &Path, tool: &str, mut p: Value) -> Result<Value> {
             "El cambio de lienzo afectaría a pivotes, referencias o capas protegidas".into(),
         );
     }
+
     let common = include_str!("lua/common.lua");
     let body = match tool {
         "add_group" | "add_layer" | "delete_layer" | "rename_layer" | "duplicate_layer"
@@ -273,6 +282,12 @@ pub fn managed(path: &Path, tool: &str, mut p: Value) -> Result<Value> {
         | "crop_canvas" => concat!(
             include_str!("lua/pixels.lua"),
             include_str!("lua/transform.lua")
+        ),
+        "set_palette" | "quantize_palette" | "replace_color" | "outline" | "dither"
+        | "adjust_color" | "apply_convolution" => concat!(
+            include_str!("lua/pixels.lua"),
+            include_str!("lua/hsl.lua"),
+            include_str!("lua/filters.lua")
         ),
         _ => return Err("Herramienta desconocida".into()),
     };

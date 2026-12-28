@@ -104,6 +104,13 @@ async fn catalog_and_inspection() {
         "compare_frames",
         "audit_animation",
         "get_palette",
+        "set_palette",
+        "quantize_palette",
+        "replace_color",
+        "outline",
+        "dither",
+        "adjust_color",
+        "apply_convolution",
         "move_region",
         "copy_region",
         "erase_region",
@@ -441,7 +448,7 @@ fn session_with(
         &mut input,
         json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
     );
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 43);
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 50);
     let mut id = 2;
     run(&mut |name, args| {
         id += 1;
@@ -808,6 +815,90 @@ fn real_transform() {
             call(
                 "erase_region",
                 json!({"filename":"a.aseprite","x":12,"y":12,"width":6,"height":6})
+            )["isError"],
+            true
+        );
+        assert!(view() == before);
+    });
+}
+
+#[test]
+#[ignore = "Requiere ASEPRITE_PATH real"]
+fn real_filters() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::var("ASEPRITE_PATH").unwrap();
+    session_with(dir.path(), &exe, |call| {
+        let mut edit = |name: &str, mut args: Value| {
+            args["filename"] = json!("a.aseprite");
+            let result = call(name, args);
+            assert_ne!(result["isError"], true, "{name} {result}");
+            data(result)
+        };
+        edit("create_canvas", json!({"width":48,"height":64}));
+        let view = || {
+            aseprite_format::SpriteFile::from_path(dir.path().join("a.aseprite"))
+                .unwrap()
+                .render_frame(1, None)
+                .unwrap()
+        };
+        edit(
+            "draw_rect",
+            json!({"x":2,"y":2,"width":4,"height":4,"color":"#f00","fill":true}),
+        );
+        edit("set_palette", json!({"colors":["#000","#f00","#fff"]}));
+        edit(
+            "replace_color",
+            json!({"from_color":"#f00","to_color":"#0F0","region":"3,3,1,1"}),
+        );
+        assert_eq!(view().get(3, 3).g, 255);
+        assert_eq!(view().get(3, 2).g, 0);
+        edit("adjust_color", json!({"kind":"invert","region":"3,3,1,1"}));
+        assert_eq!(view().get(3, 3).b, 255);
+        edit(
+            "apply_convolution",
+            json!({"matrix":"blur-3x3","region":"3,3,1,1"}),
+        );
+        assert_eq!(view().get(3, 3).b, 28);
+        assert_eq!(view().get(3, 2).b, 0);
+        edit(
+            "quantize_palette",
+            json!({"action":"snap","region":"3,3,1,1"}),
+        );
+        assert_eq!(view().get(3, 3).b, 0);
+        edit(
+            "outline",
+            json!({"color":"#fff","diagonals":false,"region":"1,1,4,4"}),
+        );
+        assert_eq!(view().get(1, 2).a, 255);
+        assert_eq!(view().get(1, 5).a, 0);
+        edit(
+            "dither",
+            json!({"kind":"pattern","color_a":"#000","color_b":"#fff","density":0.5,"x":12,"y":12,"width":4,"height":4}),
+        );
+        assert_eq!(view().get(12, 12).r, 255);
+        assert_eq!(view().get(13, 12).r, 0);
+        edit(
+            "quantize_palette",
+            json!({"action":"extract","max_colors":8,"confirm_global":true}),
+        );
+        edit(
+            "create_canvas",
+            json!({"width":4,"height":4,"color_mode":"indexed","overwrite":true}),
+        );
+        edit(
+            "set_palette",
+            json!({"colors":["#000","#fff"],"confirm_global":true}),
+        );
+        edit(
+            "draw_pixels",
+            json!({"pixels":[{"x":0,"y":0,"color":"#fff"}]}),
+        );
+        assert_eq!(view().get(0, 0).r, 255);
+        let before = view();
+        assert_eq!(
+            call(
+                "set_palette",
+                json!({"filename":"a.aseprite","colors":["#000","#0ff"]})
             )["isError"],
             true
         );

@@ -4,7 +4,7 @@ Servidor MCP en Rust para crear, inspeccionar y animar cualquier tipo de pixel a
 
 **La dirección artística pertenece a cada proyecto.** El MCP no impondrá estética, orientación, perspectiva, resolución, paleta, proporciones ni nivel de detalle. Solo analizará el estilo de una imagen de referencia cuando lo pidas expresamente.
 
-**Estado actual · Desarrollo de v0.1.0.** El servidor ofrece 43 herramientas. Las consultas, la copia exacta, los diseños y el historial funcionan sin Aseprite instalado. Para crear lienzos configura `ASEPRITE_PATH` con la ruta del ejecutable o incorpora Aseprite a `PATH` en el entorno del servidor.
+**Estado actual · Desarrollo de v0.1.0.** El servidor ofrece 50 herramientas. Las consultas, la copia exacta, los diseños y el historial funcionan sin Aseprite instalado. Para crear lienzos configura `ASEPRITE_PATH` con la ruta del ejecutable o incorpora Aseprite a `PATH` en el entorno del servidor.
 
 ## Probar el servidor local
 
@@ -28,6 +28,7 @@ En un cliente MCP con transporte `stdio`, usa la ruta absoluta a `target/release
 | Capas y grupos | `add_layer`, `add_group`, `delete_layer`, `rename_layer`, `duplicate_layer`, `reorder_layer`, `set_layer_props`, `merge_layers` |
 | Dibujo | `draw_pixels`, `draw_rows`, `draw_line`, `draw_path`, `draw_rect`, `draw_ellipse`, `draw_polygon`, `fill_area`, `draw_gradient`, `draw_iso_box`, `draw_text` |
 | Transformaciones | `move_region`, `copy_region`, `erase_region`, `flip`, `rotate`, `resize_canvas`, `crop_canvas` |
+| Paleta y filtros | `set_palette`, `quantize_palette`, `replace_color`, `outline`, `dither`, `adjust_color`, `apply_convolution` |
 | Historial persistente | `list_snapshots`, `revert_snapshot` |
 
 Por ejemplo, llama a `read_pixels` con `{"filename":"puerto.aseprite","frame":1,"region":"3,4","format":"rgba"}` para consultar un píxel. Las rutas relativas parten del directorio de trabajo del proceso. Se admiten archivos `.aseprite` y `.ase` sin segmentos `..`. Las vistas PNG vuelven al cliente en memoria. `view_sprite` rechaza `output_filename`.
@@ -43,6 +44,8 @@ Para una guía independiente crea un grupo con `group_name`, después una capa c
 Indica `layer` cuando haya varias capas de imagen. El primer `frame` es 1. Los colores se escriben como `#RGB`, `#RRGGBB` o `#RRGGBBAA`. En modo indexado se exigen colores presentes en la paleta. En gris se requieren canales iguales. `region` recorta el dibujo a `x,y,ancho,alto`. Las coordenadas del dibujo deben caber en el lienzo. Una celda compartida, bloqueada o con contenido fuera del lienzo detiene la edición. Por ejemplo, `draw_line` acepta `{"filename":"puerto.aseprite","x1":3,"y1":4,"x2":15,"y2":8,"color":"#176789","thickness":1}`.
 
 Para mover o copiar indica `x`, `y`, `width`, `height`, `dest_x` y `dest_y`. El destino conserva los píxeles bajo las transparencias. `flip` y `rotate` operan dentro de `region` o en el lienzo de la celda. Los giros de 90 y 270 grados necesitan una región cuadrada. `resize_canvas` escala el sprite completo y `crop_canvas` lo recorta. Ambos se detienen ante estructuras, slices, capas protegidas o mapas.
+
+`set_palette` recibe `colors` con hasta 256 colores explícitos. `confirm_global: true` autoriza un cambio de paleta indexada, una conversión de modo o una extracción global (`quantize_palette` con `action: "extract"` y `max_colors`). No se eligen paletas por defecto. `snap` aproxima los píxeles de la capa y región a la paleta actual. Los filtros locales conservan la paleta. Las convoluciones disponibles son `blur-3x3`, `sharpen-3x3`, `edges-find` y `misc-emboss`.
 
 ## Diseños y respaldos
 
