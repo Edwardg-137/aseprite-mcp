@@ -181,6 +181,69 @@ fn change(
     Ok(report)
 }
 
+pub fn managed(path: &Path, tool: &str, mut p: Value) -> Result<Value> {
+    let work = target(path)?;
+    let _locks = lock(&[&work])?;
+    let work = target(path)?;
+    recover(&work)?;
+    let files = capture(&work, &work.dir)?;
+    let s = sprite(&work, &files)?.ok_or("No existe el archivo")?;
+    for field in ["layer", "group", "parent_group", "target_layer"] {
+        if let Some(name) = p[field]
+            .as_str()
+            .filter(|n| !n.is_empty() || field == "layer")
+        {
+            let i = s.find_layer(name)?;
+            let mut next = Some(i);
+            while let Some(idx) = next {
+                let layer = &s.layers[idx];
+                if !layer.flags.editable
+                    || layer.flags.reference
+                    || layer.flags.lock_movement && tool == "reorder_layer"
+                {
+                    return Err(
+                        format!("Capa bloqueada o de referencia: {}", layer.full_path).into(),
+                    );
+                }
+                next = layer.parent_index;
+            }
+            p[format!("{field}_index")] = json!(i + 1);
+        }
+    }
+    let scope = [
+        "layer",
+        "layer_name",
+        "group_name",
+        "target_layer",
+        "frame",
+        "end_frame",
+        "target_frame",
+        "region",
+    ]
+    .iter()
+    .filter(|k| !p[**k].is_null())
+    .map(|k| format!("{k}={}", p[*k]))
+    .collect::<Vec<_>>()
+    .join(" ");
+    let common = include_str!("lua/common.lua");
+    let body = match tool {
+        "add_group" | "add_layer" | "delete_layer" | "rename_layer" | "duplicate_layer"
+        | "reorder_layer" | "set_layer_props" | "merge_layers" => include_str!("lua/layers.lua"),
+        _ => return Err("Herramienta desconocida".into()),
+    };
+    let script = format!(
+        "local op={}\nlocal p=json.decode({})\n{common}\n{body}",
+        runner::quote(tool),
+        runner::quote(&p.to_string())
+    );
+    change(&work, tool, None, None, &scope, |input| {
+        if input != files[work.sprite.as_ref().unwrap()].as_deref() {
+            return Err("Cambió el sprite antes de ejecutar".into());
+        }
+        runner::execute(&work.dir, input, &script)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

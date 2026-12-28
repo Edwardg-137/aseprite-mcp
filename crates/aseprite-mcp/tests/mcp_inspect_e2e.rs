@@ -104,6 +104,14 @@ async fn catalog_and_inspection() {
         "compare_frames",
         "audit_animation",
         "get_palette",
+        "add_layer",
+        "add_group",
+        "delete_layer",
+        "rename_layer",
+        "duplicate_layer",
+        "reorder_layer",
+        "set_layer_props",
+        "merge_layers",
         "generate_color_ramp",
         "get_tilemap",
         "list_slices",
@@ -415,7 +423,7 @@ fn session_with(
         &mut input,
         json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
     );
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 17);
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 25);
     let mut id = 2;
     run(&mut |name, args| {
         id += 1;
@@ -599,5 +607,50 @@ fn real_canvas() {
         ));
         assert_eq!(std::fs::read_to_string(&md).unwrap(), manual);
         assert!(!dir.path().join(file).exists());
+    });
+}
+
+#[test]
+#[ignore = "Requiere ASEPRITE_PATH real"]
+fn real_layers() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::var("ASEPRITE_PATH").unwrap();
+    session_with(dir.path(), &exe, |call| {
+        let mut edit = |name: &str, mut args: Value| {
+            args["filename"] = json!("a.aseprite");
+            let result = call(name, args);
+            assert_ne!(result["isError"], true, "{name} {result}");
+            data(result)
+        };
+        edit("create_canvas", json!({"width":48,"height":64}));
+        edit("add_group", json!({"group_name":"Guías"}));
+        edit(
+            "add_group",
+            json!({"group_name":"Ejes","parent_group":"Guías"}),
+        );
+        edit(
+            "add_layer",
+            json!({"layer_name":"Brazo","group":"Guías/Ejes"}),
+        );
+        edit(
+            "duplicate_layer",
+            json!({"layer":"Guías/Ejes/Brazo","new_name":"Copia"}),
+        );
+        edit("reorder_layer", json!({"layer":"Copia","position":1}));
+        edit("rename_layer", json!({"layer":"Copia","new_name":"Aux"}));
+        edit("set_layer_props", json!({"layer":"Guías","visible":false}));
+        let info = edit("get_sprite_info", json!({}));
+        assert_eq!(info["layers"][1]["visible"], false);
+        assert_eq!(info["layers"][3]["path"], "Guías/Ejes/Aux");
+        edit("set_layer_props", json!({"layer":"Guías","visible":true}));
+        edit("delete_layer", json!({"layer":"Aux"}));
+        edit("add_layer", json!({"layer_name":"Brazo","group":"Guías"}));
+        assert_eq!(
+            call(
+                "rename_layer",
+                json!({"filename":"a.aseprite","layer":"Brazo","new_name":"ambigua"})
+            )["isError"],
+            true
+        );
     });
 }

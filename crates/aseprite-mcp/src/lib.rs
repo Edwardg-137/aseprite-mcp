@@ -20,7 +20,8 @@ impl Default for AsepriteMcpServer {
                 + Self::palette_router()
                 + Self::tiles_router()
                 + Self::design_router()
-                + Self::canvas_router(),
+                + Self::canvas_router()
+                + Self::layers_router(),
         }
     }
 }

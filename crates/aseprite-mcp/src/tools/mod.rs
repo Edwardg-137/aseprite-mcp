@@ -9,6 +9,7 @@ use serde::Serialize;
 mod canvas;
 mod design;
 mod inspect;
+mod layers;
 mod palette;
 mod tiles;
 
@@ -42,4 +43,14 @@ pub(crate) fn tool_json<T: Serialize>(value: &T) -> Result<CallToolResult, McpEr
         Ok(json) => Ok(CallToolResult::success(vec![ContentBlock::text(json)])),
         Err(error) => tool_error(format!("Error al serializar respuesta JSON: {error}")),
     }
+}
+
+fn managed(
+    tool: &str,
+    filename: &str,
+    params: &impl Serialize,
+) -> Result<serde_json::Value, Box<dyn std::error::Error + Send + Sync>> {
+    let mut args = serde_json::to_value(params)?;
+    args.as_object_mut().unwrap().remove("filename");
+    aseprite_batch::managed(Path::new(filename), tool, args)
 }
