@@ -4,18 +4,21 @@ Servidor MCP en Rust para crear, inspeccionar y editar cualquier tipo de pixel a
 
 **La dirección artística pertenece a cada proyecto.** El MCP no impondrá estética, orientación, perspectiva, resolución, paleta, proporciones ni nivel de detalle. Solo analizará el estilo de una imagen de referencia cuando lo pidas expresamente.
 
-**Estado actual · Desarrollo de v0.1.0.** El servidor ofrece 67 herramientas y siete prompts independientes. Las consultas, exportaciones, copia exacta, diseños, historial y obtención de prompts funcionan sin Aseprite instalado. Para crear lienzos, editar sprites, importar capas o ejecutar Lua configura `ASEPRITE_PATH` con la ruta del ejecutable o incorpora Aseprite a `PATH` en el entorno del servidor.
+**v0.1.0 · Candidato local.** El servidor ofrece 67 herramientas y siete prompts independientes. Las consultas, exportaciones, copia exacta, diseños, historial y obtención de prompts funcionan sin Aseprite instalado. Para crear lienzos, editar sprites, importar capas o ejecutar Lua configura `ASEPRITE_PATH` con la ruta del ejecutable o incorpora Aseprite a `PATH` en el entorno del servidor.
 
-## Probar el servidor local
+## Instalar y conectar
 
-Con Rust estable (mínimo 1.88), ejecuta desde la raíz del repositorio
+Extrae el ZIP para tu plataforma y arquitectura o compila desde la raíz del repositorio con Rust 1.88 o posterior.
 
 ```sh
-cargo test --workspace --locked
 cargo build --release --locked -p aseprite-mcp
 ```
 
-En un cliente MCP con transporte `stdio`, usa la ruta absoluta a `target/release/aseprite-mcp` (en Windows, `target\release\aseprite-mcp.exe`) sin argumentos. El cliente inicia el proceso y envía las solicitudes JSON-RPC. La ayuda `--help` se imprime en la salida de diagnóstico.
+Configura el cliente MCP para iniciar el binario extraído o el que generó Cargo en `target/release/` por `stdio`, sin argumentos. El cliente intercambia JSON-RPC por `stdout` y `stdin`. La ayuda `--help` se imprime en `stderr`.
+
+[Instalación, configuración de clientes, primera prueba y migración](docs/instalacion.md)
+
+## Herramientas
 
 | Función | Herramientas disponibles |
 | --- | --- |

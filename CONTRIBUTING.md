@@ -1,6 +1,6 @@
 # Cómo contribuir
 
-El desarrollo de `v0.1.0` es incremental. Describe las funciones previstas en futuro y distingue las pruebas planificadas de las ejecutadas.
+Describe las funciones previstas en futuro y distingue las pruebas planificadas de las ejecutadas.
 
 ## Convenciones
 
@@ -23,9 +23,10 @@ Cada cambio de comportamiento incluye una prueba y actualiza sus consumidores, e
 
 ```sh
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo build --release -p aseprite-mcp
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo +stable test --workspace --locked
+cargo +1.88.0 test --workspace --locked
+cargo build --release --locked -p aseprite-mcp
 ```
 
 Las pruebas de lectura y las simuladas deben funcionar sin Aseprite instalado. Identifica por separado las pruebas que usaron el ejecutable real y las que se omitieron. Las pruebas de escritura solo usan archivos desechables.
@@ -35,7 +36,17 @@ Las pruebas de lectura y las simuladas deben funcionar sin Aseprite instalado. I
 Configura `ASEPRITE_PATH` con la ruta absoluta del ejecutable en el proceso de prueba. Ejecuta el siguiente comando desde la raíz. Se crean carpetas temporales con datos sintéticos y se usa el binario MCP por `stdio`.
 
 ```sh
-cargo test -p aseprite-mcp --test mcp_inspect_e2e real_ -- --ignored --nocapture
+cargo test --locked -p aseprite-mcp --test mcp_inspect_e2e real_ -- --ignored --nocapture
 ```
 
 Las pruebas ordinarias de Cargo omiten estos casos de integración. El ejecutor simulado, las pruebas del coordinador y el catálogo de herramientas se ejecutan sin Aseprite.
+
+## Distribución
+
+Desde la raíz, con Rust estable y PowerShell 7.4 o posterior, ejecuta `pwsh -NoProfile -File ./scripts/package-release.ps1`. El script compila con `Cargo.lock` para el destino nativo de Rust e imprime la ruta a `target/aseprite-mcp-v<versión>-<destino>.zip`. Un paquete contiene exactamente el ejecutable (`aseprite-mcp.exe` en Windows, `aseprite-mcp` en Linux y macOS), `LICENSE`, `README.md`, `CONTRIBUTING.md` y las cuatro guías `docs/{instalacion,arquitectura,archivos-gemelos,comandos}.md`. Los créditos viajan en el README.
+
+El inventario publicable del repositorio incluye manifiestos, lockfile, fuentes y pruebas sintéticas de los crates, documentación pública, licencia, convenciones de Git, script de empaquetado y flujo de CI. La planificación privada, Graphify, el arte local, las credenciales, los ajustes personales, los respaldos y los resultados de pruebas quedan fuera del repositorio y del ZIP.
+
+GitHub Actions comprueba Windows, Linux y macOS. Cada sistema ejecuta las pruebas con Rust estable y 1.88.0, y formato y Clippy con estable. Cuando pasan las comprobaciones, la matriz de empaquetado sube un ZIP por sistema como artefacto del trabajo. La publicación de versiones corresponde al propietario.
+
+Para verificar un candidato, extrae el ZIP fuera del repositorio. Comprueba el inventario, conecta el binario extraído a un cliente MCP y sigue la [primera prueba](docs/instalacion.md#primera-prueba). Con Aseprite disponible, crea un sprite sintético, edítalo, reinicia el servidor y restaura la pareja mediante el identificador del respaldo. Compara los bytes del sprite y su gemelo. Anota versiones, plataforma y qué comprobaciones siguen pendientes.

@@ -1,6 +1,6 @@
-# Arquitectura prevista para v0.1.0
+# Arquitectura de v0.1.0
 
-Un cliente MCP inicia el ejecutable local. Las llamadas y respuestas van por `stdio`, con JSON-RPC en `stdout` y diagnósticos en `stderr`. El servidor funciona sin abrir ventanas ni escuchar puertos. La versión en desarrollo incluye `aseprite-mcp` y `aseprite-format`. Las bibliotecas `aseprite-design` y `aseprite-batch` resuelven el diseño y protegen las modificaciones. El diagrama incluye la integración con Aseprite para dibujar.
+Un cliente MCP inicia el ejecutable local. Las solicitudes entran por `stdin`, las respuestas JSON-RPC salen por `stdout` y los diagnósticos van a `stderr`. El servidor funciona sin abrir ventanas ni escuchar puertos. El ejecutable `aseprite-mcp` integra las tres bibliotecas internas y llama a Aseprite en modo batch para las ediciones gráficas.
 
 ```text
 IDE o terminal
