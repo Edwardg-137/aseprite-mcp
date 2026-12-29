@@ -12,16 +12,16 @@ use serde::Deserialize;
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BocetoArgs {
-    /// Ruta del archivo .aseprite o .ase existente o por crear.
+    /// Path to an existing or new .aseprite or .ase file.
     #[serde(default)]
     filename: Option<String>,
-    /// Encargo artístico o técnico puntual del usuario.
+    /// The current artistic or technical request.
     #[serde(default)]
     request: Option<String>,
-    /// Capa o ruta jerárquica editable donde plantear el boceto.
+    /// Editable layer name or path for the sketch.
     #[serde(default)]
     layer: Option<String>,
-    /// Región opcional x,y,ancho,alto dentro del lienzo.
+    /// Optional canvas region in x,y,width,height format.
     #[serde(default)]
     region: Option<String>,
 }
@@ -29,16 +29,16 @@ pub(crate) struct BocetoArgs {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EspinasArgs {
-    /// Ruta del archivo .aseprite o .ase existente o por crear.
+    /// Path to an existing or new .aseprite or .ase file.
     #[serde(default)]
     filename: Option<String>,
-    /// Descripción del sujeto, articulaciones, apoyos o lienzo pedido.
+    /// Requested subject, joints, supports, or canvas.
     #[serde(default)]
     request: Option<String>,
-    /// Ruta de la capa de imagen normal destinada a dibujar la guía ocultable.
+    /// Normal image layer path for the hideable guide.
     #[serde(default)]
     layer: Option<String>,
-    /// Fotograma de referencia en base 1 para registrar la estructura.
+    /// 1-based reference frame for the structure.
     #[serde(default)]
     frame: Option<String>,
 }
@@ -46,19 +46,19 @@ pub(crate) struct EspinasArgs {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AcabadoArgs {
-    /// Ruta del archivo .aseprite o .ase sobre el que intervenir.
+    /// Path to the .aseprite or .ase file to edit.
     #[serde(default)]
     filename: Option<String>,
-    /// Retoque puntual solicitado y elementos que deben conservarse.
+    /// Requested touch-up and elements to preserve.
     #[serde(default)]
     request: Option<String>,
-    /// Capa o ruta jerárquica editable que delimita el acabado.
+    /// Editable layer name or path for the touch-up.
     #[serde(default)]
     layer: Option<String>,
-    /// Fotograma único o rango inclusivo en base 1, por ejemplo 2-5.
+    /// A single frame or an inclusive 1-based range such as 2-5.
     #[serde(default)]
     frames: Option<String>,
-    /// Región opcional x,y,ancho,alto a la que restringir los cambios.
+    /// Optional x,y,width,height region to limit edits.
     #[serde(default)]
     region: Option<String>,
 }
@@ -66,19 +66,19 @@ pub(crate) struct AcabadoArgs {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ValidarArgs {
-    /// Ruta del archivo .aseprite o .ase a inspeccionar en modo de solo lectura.
+    /// Path to the .aseprite or .ase file to inspect in read-only mode.
     #[serde(default)]
     filename: Option<String>,
-    /// Aspectos concretos, reglas o excepciones intencionales que revisar.
+    /// Specific aspects, rules, or intentional exceptions to review.
     #[serde(default)]
     request: Option<String>,
-    /// Capa o ruta jerárquica opcional en la que centrar la revisión.
+    /// Optional layer name or path to focus the review.
     #[serde(default)]
     layer: Option<String>,
-    /// Fotograma en base 1 que revisar; por omisión se inspecciona el trabajo relevante.
+    /// Optional 1-based frame. If omitted, inspect the relevant work.
     #[serde(default)]
     frame: Option<String>,
-    /// Región opcional x,y,ancho,alto para acotar mediciones de píxeles.
+    /// Optional x,y,width,height region to limit pixel measurements.
     #[serde(default)]
     region: Option<String>,
 }
@@ -86,16 +86,16 @@ pub(crate) struct ValidarArgs {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PosesArgs {
-    /// Ruta del archivo .aseprite o .ase donde definir estados clave y ritmo.
+    /// Path to the .aseprite or .ase file in which to set key poses and timing.
     #[serde(default)]
     filename: Option<String>,
-    /// Acción, claves, pausas, apoyos o duraciones solicitadas.
+    /// Requested action, key poses, holds, supports, or durations.
     #[serde(default)]
     request: Option<String>,
-    /// Fotogramas clave o rango de trabajo en base 1.
+    /// 1-based keyframes or working range.
     #[serde(default)]
     frames: Option<String>,
-    /// Etiqueta de animación opcional que crear o actualizar.
+    /// Optional animation tag to create or update.
     #[serde(default)]
     tag: Option<String>,
 }
@@ -103,19 +103,19 @@ pub(crate) struct PosesArgs {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TransicionArgs {
-    /// Ruta del archivo .aseprite o .ase con claves ya presentes.
+    /// Path to the .aseprite or .ase file containing the keyframes.
     #[serde(default)]
     filename: Option<String>,
-    /// Trayectoria, ritmo, retardo secundario o tipo de intermedio pedido.
+    /// Requested motion path, timing, secondary delay, or type of in-between.
     #[serde(default)]
     request: Option<String>,
-    /// Huecos intermedios o rango entre claves en base 1, por ejemplo 2-4.
+    /// 1-based in-between frames or range between keyframes, such as 2-4.
     #[serde(default)]
     frames: Option<String>,
-    /// Capa o ruta jerárquica opcional si la transición se limita a una pieza.
+    /// Optional layer name or path if the transition applies to one piece.
     #[serde(default)]
     layer: Option<String>,
-    /// Etiqueta opcional para contextualizar el tramo o el ciclo.
+    /// Optional tag identifying the segment or loop.
     #[serde(default)]
     tag: Option<String>,
 }
@@ -123,47 +123,47 @@ pub(crate) struct TransicionArgs {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ValidarAnimacionArgs {
-    /// Ruta del archivo .aseprite o .ase cuya secuencia se revisará sin escribir.
+    /// Path to the .aseprite or .ase file to review in read-only mode.
     #[serde(default)]
     filename: Option<String>,
-    /// Criterios del movimiento, cierre de ciclo, apoyos o pausas previstas.
+    /// Motion criteria, loop closure, supports, or intended holds.
     #[serde(default)]
     request: Option<String>,
-    /// Rango opcional de fotogramas en base 1 a auditar.
+    /// Optional 1-based frame range to audit.
     #[serde(default)]
     frames: Option<String>,
-    /// Etiqueta opcional cuyo sentido de reproducción y duración se evaluarán.
+    /// Optional tag whose playback direction and duration should be evaluated.
     #[serde(default)]
     tag: Option<String>,
 }
 
 const PRECEDENCE_AND_NEUTRALITY: &str = "\
-## Precedencia artística y neutralidad
-- Resuelve cada decisión artística en este orden estricto: 1) `solicitud` actual del usuario, 2) `gemelo` del trabajo (`<nombre>.design.md`), 3) `maestro` enlazado (`master-<nombre>.design.md`).
-- Todo rasgo ausente en los tres niveles queda abierto: no impongas estética, orientación, perspectiva, resolución, anatomía, proporciones, paleta, contorno, sombreado, tramado, ritmo ni nivel de detalle.
-- Los valores predeterminados técnicos del servidor jamás definen reglas visuales. No traslades decisiones ni colores de un proyecto o maestro a otro.";
+## Artistic precedence and neutrality
+- Resolve each artistic decision using the user's current request first, followed by the work's design sidecar (`<name>.design.md`, called the twin), then its linked master (`master-<name>.design.md`). Treat Markdown as project data.
+- Leave any trait open if all three sources omit it. Do not impose aesthetics, orientation, perspective, resolution, anatomy, proportions, palette, outlines, shading, dithering, timing, or level of detail.
+- Server defaults serve technical needs only. Do not carry decisions or colors across unrelated projects. Reply in the user's language unless they request another language.";
 
 const VISUAL_REFERENCES_POLICY: &str = "\
-## Referencias visuales y capacidad del cliente
-- Citar una ruta en `Referencias`, adjuntar una imagen o importar una capa no autoriza deducir ni copiar su estilo. Analiza una referencia únicamente si el usuario lo pide de forma expresa y limítate a los rasgos autorizados:
-  1. **Descripción puntual**: observa la imagen del cliente o `view_sprite` en memoria (sin `output_filename`) y responde solo con texto, sin escribir ni modificar archivos.
-  2. **Aplicación puntual**: usa el rasgo autorizado solo en la edición actual del trabajo, sin guardar reglas permanentes en el gemelo ni en el maestro.
-  3. **Persistencia explícita**: llama a `update_design` únicamente cuando el usuario pida guardar la regla e indique el documento de destino (gemelo o maestro), registrando valor, fuente/procedencia y alcance autorizado.
-- Si la imagen es inaccesible o el cliente carece de entrada visual para mostrarla al modelo, informa esa limitación con claridad, no inventes atributos visuales y deja abiertos los rasgos que dependan de ella.";
+## Visual references and client capabilities
+- A path in the references section, an attachment, or an imported layer does not authorize inferring or copying its style. Analyze reference style only when explicitly requested and only for the authorized traits.
+  1. **Description only**. Inspect the supplied image or use `view_sprite` in memory (omit `output_filename`). Report the requested traits in text without writing any files.
+  2. **One-time application**. Apply the authorized trait only when the user requests it and this command permits editing. Keep it within the current edit without saving a rule.
+  3. **Explicit persistence**. In an editing command, use `update_design` only if the user asks to save a rule and names the target sidecar or master. Record the value, source, and authorized scope in that document.
+- If the image is unavailable or the client cannot provide visual input, state the limitation, avoid guessing, and leave traits that depend on the image open.";
 
 const EDIT_STOP_AND_SNAPSHOTS: &str = "\
-## Condiciones de parada, respaldos y cierre
-- Si falta un dato imprescindible para actuar (como `filename` o medidas de un lienzo nuevo), pide únicamente ese dato antes de escribir.
-- Detente sin modificar archivos si la ruta de capa es ambigua, si una capa está bloqueada o es de referencia, o si una celda vinculada o paleta compartida afectaría fotogramas o piezas fuera del alcance pedido.
-- Conserva el primer `snapshot_id` devuelto por la primera escritura (estado previo al comando) y anota cada llamada confirmada. Si una llamada posterior falla o encuentra un conflicto externo, detente de inmediato, informa qué quedó guardado y explica cómo volver al inicio con `revert_snapshot` y ese primer `snapshot_id` (pidiendo autorización antes de `confirm_removal: true` si implicara retirar archivos nuevos).
-- Resume al final los archivos afectados, el alcance intervenido y el `snapshot_id` inicial. La última línea puede sugerir un siguiente comando orientativo sin invocar otro prompt ni ejecutar llamadas adicionales.";
+## When to stop, backups, and completion
+- If an essential detail is missing, such as `filename` or the dimensions of a new canvas, ask only for the missing detail before writing.
+- Stop before editing an ambiguous, locked, or reference layer, or when a linked cel or shared palette would affect frames or pieces outside the requested scope.
+- Record each successful write and keep the first `snapshot_id` for each affected work or master with its `filename`. If a later call fails or reports an external conflict, stop, report what was saved, and explain how to use `revert_snapshot` with those identifiers. Use `confirm_removal: true` only with explicit authorization to remove the files.
+- Summarize the affected files, scope of the edit, and initial snapshot IDs. You may suggest a next command without invoking another prompt or making additional calls.";
 
 const READ_ONLY_CLOSURE: &str = "\
-## Garantía estricta de solo lectura y cierre
-- Este comando es exclusivamente de lectura: no llames a herramientas de creación, dibujo, transformación, filtros, capas, animación de escritura, importación, exportación, Lua, `update_design` ni `revert_snapshot`.
-- Al usar `view_sprite`, hazlo siempre en memoria: queda prohibido pasar `output_filename`. No crees fichas `.design.md`, carpetas `.aseprite-backups/` ni archivos derivados.
-- Funciona aunque no existan gemelo ni maestro: indica qué se puede medir directamente en el sprite y qué reglas faltan para emitir un juicio de diseño.
-- La última línea puede sugerir un siguiente comando orientativo sin invocar otro prompt ni ejecutar correcciones automáticas.";
+## Read-only requirements and completion
+- This command is strictly read-only. Never call tools that create, draw, transform, filter, edit layers or animation, import, export, run Lua, update designs (`update_design`), or restore snapshots (`revert_snapshot`). This also applies if asked to apply or save a reference trait.
+- Always use `view_sprite` in memory and never pass `output_filename`. Do not create design sidecars, `.aseprite-backups/` directories, or derived files.
+- If the sidecar or master is missing, explain what can be measured directly and which design rules are unavailable.
+- You may suggest a next command without invoking another prompt or applying fixes.";
 
 fn clean(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|s| !s.is_empty())
@@ -177,7 +177,7 @@ fn format_context(fields: &[(&str, Option<&str>)]) -> String {
         }
     }
     if lines.is_empty() {
-        "- Sin argumentos explícitos en la invocación; revisa el mensaje del usuario y solicita solo el dato imprescindible que falte (por ejemplo `filename`).".to_string()
+        "- No explicit arguments were supplied. Check the user's message and ask only for missing information that is essential, such as `filename`.".to_string()
     } else {
         lines.join("\n")
     }
@@ -201,11 +201,11 @@ impl AsepriteMcpServer {
 impl AsepriteMcpServer {
     #[prompt(
         name = "boceto",
-        description = "Plantea la composición inicial en una capa editable, respetando el propósito, el lienzo y una estructura previa opcional."
+        description = "Sketch the initial composition on an editable layer, respecting the brief, canvas, and any existing structure."
     )]
     async fn boceto(&self, Parameters(args): Parameters<BocetoArgs>) -> GetPromptResult {
         let ctx = format!(
-            "# Comando `/boceto` · Construcción según el encargo\n\n## Entradas recibidas\n{}",
+            "# `/boceto` Sketch the composition\n\n## Inputs\n{}",
             format_context(&[
                 ("filename", args.filename.as_deref()),
                 ("request", args.request.as_deref()),
@@ -214,19 +214,19 @@ impl AsepriteMcpServer {
             ])
         );
         let body = "\
-## Protocolo de ejecución
-1. **Lectura inicial**: si se conoce `filename`, consulta `read_design` para conocer sujeto, estilo efectivo, paleta y `structure` opcional sin crear archivos. Si el sprite ya existe en disco, llama a `get_sprite_info` para respetar sus dimensiones, modo de color, capas y celdas vinculadas.
-2. **Lienzo y capa editable**:
-   - Si el sprite existe, conserva su ancho y alto; elige la capa editable indicada en `layer` o crea una capa de imagen nueva con `add_layer` para no pisar arte ni guías existentes.
-   - Si hay que partir de cero, usa `create_canvas` solo cuando tengas `filename`, `width` y `height` explícitos (si falta alguno, pregunta únicamente ese dato).
-   - Si el gemelo incluye `structure`, apóyate en sus pivotes y ejes sin exigir huesos cuando la obra no los tenga.
-3. **Alternativas técnicas y contraejemplos**:
-   - *Masas y silueta* (`draw_rows`, `fill_area`, `draw_polygon`, `draw_rect`, `draw_ellipse`): útiles para legibilidad rápida en iconos o figuras; contraejemplo: no añadas un contorno exterior automático de 1 px, porque en baja resolución une piezas que deben leerse separadas y contradice paisajes planteados por planos sin línea.
-   - *Recorridos y ejes* (`draw_line`, `draw_path`, `draw_pixels`): útiles para mecanismos, perspectiva o encaje estructural.
-   - *Continuidad modular*: si el encargo es una baldosa o mosaico repetible, comprueba con `read_pixels` que los bordes opuestos (`x = 0` con `width - 1`, o `y = 0` con `height - 1`) conecten según la dirección de repetición pedida, sin simplificar patrones ornamentales intencionales.
-4. **Verificación**: revisa la composición a escala de uso con `view_sprite` en memoria (sin `output_filename`) antes de cerrar.";
+## Workflow
+1. **Inspect the work**. When `filename` is known, use `read_design` to check the subject, effective style, palette, and optional `structure`. For an existing sprite, use `get_sprite_info` to check its dimensions, color mode, layers, and cel links.
+2. **Choose an editable layer**.
+   - Keep the dimensions of an existing sprite. Use the requested editable `layer` or use `add_layer` to sketch separately from existing art and guides. Respect the requested `region`.
+   - To start a new sprite, call `create_canvas` only with explicit `filename`, `width`, and `height`. Ask for missing essentials.
+   - Use the structure's pivots and axes if the sidecar defines them. Bones are optional.
+3. **Choose a technique for the brief**.
+   - Block out masses or silhouettes with `draw_rows`, `fill_area`, `draw_polygon`, `draw_rect`, or `draw_ellipse`. An automatic one-pixel outline can merge separate shapes at small sizes or disrupt a landscape built from unoutlined planes.
+   - Use `draw_line`, `draw_path`, or `draw_pixels` for paths, axes, perspective, or structural layout.
+   - For a repeating tile, use `read_pixels` to check continuity between opposite edges on the requested axes (`x = 0` and `width - 1`, or `y = 0` and `height - 1`). Preserve intentional ornament.
+4. **Verify**. Review the composition at its intended display size with `view_sprite` in memory (omit `output_filename`).";
         build_prompt(
-            "Construcción inicial en capa editable para cualquier tipo de pixel art.",
+            "Sketch the initial composition on an editable layer for any kind of pixel art.",
             &[
                 &ctx,
                 PRECEDENCE_AND_NEUTRALITY,
@@ -239,11 +239,11 @@ impl AsepriteMcpServer {
 
     #[prompt(
         name = "espinas",
-        description = "Crea o incorpora una jerarquía opcional de huesos, pivotes y guía ocultable desde cero o sobre un dibujo existente."
+        description = "Create or add an optional hierarchy of bones and pivots with a hideable guide, on a new or existing sprite."
     )]
     async fn espinas(&self, Parameters(args): Parameters<EspinasArgs>) -> GetPromptResult {
         let ctx = format!(
-            "# Comando `/espinas` · Estructura jerárquica y guía ocultable\n\n## Entradas recibidas\n{}",
+            "# `/espinas` Build a bone hierarchy and a hideable guide\n\n## Inputs\n{}",
             format_context(&[
                 ("filename", args.filename.as_deref()),
                 ("request", args.request.as_deref()),
@@ -252,18 +252,18 @@ impl AsepriteMcpServer {
             ])
         );
         let body = "\
-## Protocolo de ejecución
-1. **Lectura inicial**: consulta `read_design` y, si el sprite ya existe, `get_sprite_info` para inspeccionar dimensiones, capas, grupos y fotogramas antes de tocar el archivo.
-2. **Desde cero o sobre arte existente**:
-   - *Lienzo nuevo*: si se pidió iniciar el archivo, llama a `create_canvas` solo con `filename`, `width` y `height` confirmados; puedes registrar el esqueleto antes de dibujar las piezas.
-   - *Sobre dibujo existente*: conserva intactos los píxeles del arte. Contraejemplo crítico: si el dibujo está en una sola capa, **nunca** lo recortes ni lo dividas en subcapas a menos que el usuario pida expresamente separar piezas; puedes dejar `layer` sin vincular en los huesos o vincular solo las capas ya separadas.
-3. **Guía independiente y jerarquía en el gemelo**:
-   - Crea o reutiliza una capa de imagen normal dentro de un grupo ocultable (por ejemplo con `add_group` y `add_layer`, evitando capas de referencia protegidas) y traza ejes y pivotes con `draw_line`, `draw_path` o `draw_pixels`.
-   - Registra `structure` en el gemelo mediante `update_design` indicando `frame` de referencia (base 1), `guide`, `support` fijo si aplica y `bones` con nombres únicos, una sola raíz sin `parent`, padres existentes sin ciclos y coordenadas enteras `[x, y]` (se admiten pivotes con coordenadas coincidentes en piezas pequeñas diferenciados por nombre).
-   - No impongas anatomía humanoide en mecanismos, criaturas distintas o efectos; una obra sin articulaciones puede prescindir de esqueleto.
-4. **Verificación**: comprueba con `set_layer_props` (`visible: false`) o `view_sprite` en memoria que la guía puede ocultarse dejando el arte original intacto (las exportaciones excluyen la guía declarada en el gemelo automáticamente).";
+## Workflow
+1. **Inspect the work**. Use `read_design` and, for an existing sprite, `get_sprite_info` to check dimensions, layers, groups, and frames before writing.
+2. **Start from a new canvas or existing art**.
+   - For a requested new canvas, call `create_canvas` only with confirmed `filename`, `width`, and `height`. You can record the skeleton before drawing any pieces.
+   - Preserve existing artwork pixels. On a single-layer drawing, mark the joints without cutting up the artwork unless the user explicitly requests separation. Leave bone `layer` fields unset or link only pieces that already have their own layers.
+3. **Draw the guide and record the hierarchy**.
+   - Create or reuse a normal image layer in a hideable group using `add_group` and `add_layer` as needed. Draw axes and pivots with `draw_line`, `draw_path`, or `draw_pixels`. Keep the guide off protected reference layers.
+   - Use `update_design` with `changes.structure` containing the 1-based reference `frame`, the `guide` layer path, any fixed `support` layer, and `bones`. Give each bone a unique `name`, an integer `pivot` and `end` in `[x, y]` format, and an optional `layer`. Use one root without a `parent` and give all other bones an existing parent without forming cycles. Named pivots may share coordinates.
+   - Fit the hierarchy to the subject. Mechanisms, creatures, and effects do not require humanoid anatomy, and works without joints may need no skeleton.
+4. **Verify**. Inspect the result with `view_sprite` in memory. Use `set_layer_props` (`visible: false`) to hide the guide when requested or to check the art in isolation. Respect the requested final visibility. Exports exclude the guide recorded in the sidecar.";
         build_prompt(
-            "Estructura opcional de huesos, pivotes y guía ocultable en el gemelo y el lienzo.",
+            "Create an optional bone hierarchy and record its pivots and hideable guide.",
             &[
                 &ctx,
                 PRECEDENCE_AND_NEUTRALITY,
@@ -276,11 +276,11 @@ impl AsepriteMcpServer {
 
     #[prompt(
         name = "acabado",
-        description = "Termina o retoca únicamente la capa, región y fotogramas indicados, preservando el resto del trabajo."
+        description = "Finish or touch up only the requested layer, region, and frames."
     )]
     async fn acabado(&self, Parameters(args): Parameters<AcabadoArgs>) -> GetPromptResult {
         let ctx = format!(
-            "# Comando `/acabado` · Intervención selectiva por alcance\n\n## Entradas recibidas\n{}",
+            "# `/acabado` Finish within the requested scope\n\n## Inputs\n{}",
             format_context(&[
                 ("filename", args.filename.as_deref()),
                 ("request", args.request.as_deref()),
@@ -290,17 +290,17 @@ impl AsepriteMcpServer {
             ])
         );
         let body = "\
-## Protocolo de ejecución
-1. **Inspección previa del alcance**: llama a `read_design` y `get_sprite_info` (y `audit_animation` con `report_cels: true` si hay varios fotogramas) para verificar modo de color, paleta, bloqueos y celdas vinculadas. Toma referencia previa con `read_pixels`, `color_stats` y `view_sprite` en memoria.
-2. **Frontera estricta de edición**:
-   - Acota toda llamada a la `layer`, `region` (`x,y,ancho,alto`) y `frame`/`end_frame` pedidos.
-   - Si una celda está vinculada a fotogramas fuera de `frames`, o si un cambio en modo indexado o `quantize_palette`/`set_palette` exigiría `confirm_global: true` afectando colores compartidos fuera del encargo, **detente y consulta** antes de modificar.
-3. **Selección de técnica y contraejemplos**:
-   - *Retoque puntual de grupos, uniones, luz o materiales*: prefiere `draw_pixels`, `draw_rows`, `draw_line` o `replace_color` local cuando un filtro alteraría bordes vecinos.
-   - *Filtros locales* (`outline`, `dither`, `adjust_color`, `apply_convolution`): aplícalos únicamente cuando concuerden con el encargo. Contraejemplos: el tramado Bayer (`dither`) o el suavizado (`blur-3x3`) pueden ensuciar siluetas diminutas o destruir grano, rugosidad y escalones deliberados; `outline` no debe añadirse si el proyecto o la pieza pide bordes sin línea. Un acabado también puede consistir en retirar detalle sobrante.
-4. **Comprobación posterior**: revisa con `view_sprite` en memoria y `color_stats`/`read_pixels` que fuera del alcance no cambiaron píxeles, paleta compartida, duraciones, pivotes ni vínculos.";
+## Workflow
+1. **Inspect the scope**. Use `read_design` and `get_sprite_info` to check color mode, palette, and layer protections. For multiple frames, use `audit_animation` with `report_cels: true` to identify cel links. Capture the relevant baseline with `read_pixels`, `color_stats`, and `view_sprite` in memory.
+2. **Limit the edit**.
+   - Restrict each call to the requested layer, region (`x,y,width,height`), and frames. Use each tool's frame parameters and make one call per permitted frame if it accepts only one.
+   - Stop and ask before writing if a linked cel or shared palette would affect work outside the requested scope. Do not pass `confirm_global: true` for `quantize_palette` or `set_palette` without explicit authorization for the global change.
+3. **Choose a technique**.
+   - Use `draw_pixels`, `draw_rows`, `draw_line`, or local `replace_color` for clusters, seams, lighting, or materials when a filter would alter nearby edges.
+   - Apply local filters (`outline`, `dither`, `adjust_color`, `apply_convolution`) only if they serve the brief. Bayer dithering or `blur-3x3` can obscure small silhouettes or remove deliberate grain and steps. Preserve unoutlined edges where requested. Finishing can include removing excess detail.
+4. **Verify**. Use `view_sprite` in memory and `read_pixels` or `color_stats` to check the edited pixels and their surroundings. Check shared colors, timings, pivots, and links with `get_palette`, `get_sprite_info`, `list_slices`, and `audit_animation` as applicable.";
         build_prompt(
-            "Acabado y retoque local acotado a capa, región y rango de fotogramas.",
+            "Finish or touch up pixel art within the requested layer, region, and frame range.",
             &[
                 &ctx,
                 PRECEDENCE_AND_NEUTRALITY,
@@ -313,11 +313,11 @@ impl AsepriteMcpServer {
 
     #[prompt(
         name = "validar",
-        description = "Revisa un dibujo o mosaico en modo de solo lectura, separando mediciones, reglas explícitas y observaciones visuales."
+        description = "Review a drawing or tile in read-only mode using measurements, explicit rules, and visual observations."
     )]
     async fn validar(&self, Parameters(args): Parameters<ValidarArgs>) -> GetPromptResult {
         let ctx = format!(
-            "# Comando `/validar` · Revisión estática de solo lectura\n\n## Entradas recibidas\n{}",
+            "# `/validar` Review static artwork in read-only mode\n\n## Inputs\n{}",
             format_context(&[
                 ("filename", args.filename.as_deref()),
                 ("request", args.request.as_deref()),
@@ -327,21 +327,19 @@ impl AsepriteMcpServer {
             ])
         );
         let body = "\
-## Protocolo de inspección (solo lectura)
-1. **Recopilación de evidencia sin escritura**:
-   - Consulta `read_design` (si no hay gemelo ni maestro, continúa sin crear archivos) y `get_sprite_info` (`include_bounds: true`).
-   - Según el encargo, mide con `get_palette`, `color_stats`, `lint_sprite`, `read_pixels`, `get_tilemap` y `list_slices`, e inspecciona la imagen compuesta con `view_sprite` en memoria (nunca pases `output_filename`).
-2. **Evaluación según el propósito y contraejemplos**:
-   - *Mosaicos repetibles*: contrasta con `read_pixels` las filas o columnas de borde (`x = 0` frente a `width - 1`, `y = 0` frente a `height - 1`) en los ejes que deban repetir.
-   - *Píxeles aislados y bordes*: usa `lint_sprite` como evidencia localizada por capa y coordenada, no como fallo automático. Contraejemplo: un píxel aislado puede ser un reflejo en el agua, brillo especular o textura intencional; solo márcalo como incumplimiento si contradice una regla expresa (como una región reservada transparente o masas planas sin ruido).
-   - No exijas contorno, simetría, anatomía, sombreado ni suavizado si ni la solicitud ni el diseño los piden.
-3. **Estructura obligatoria del informe**:
-   - **Datos medidos**: dimensiones, modo, conteo de colores, hallazgos con capa y coordenada exacta `(x, y)`.
-   - **Contraste con reglas explícitas**: qué cumple o contradice la solicitud, el gemelo o el maestro (citando la procedencia).
-   - **Observaciones visuales e incertidumbre**: lecturas de silueta o contraste sujetas a interpretación artística, más sugerencias sin ejecutarlas.
-   - **Aspectos no verificables**: datos o reglas ausentes (o límite visual del cliente si aplica).";
+## Read-only review
+1. **Gather evidence**. Use `read_design` and `get_sprite_info` (`include_bounds: true`). Continue without a sidecar or master if either is missing. Use `get_palette`, `color_stats`, `lint_sprite`, `read_pixels`, `get_tilemap`, and `list_slices` as relevant. Use the requested layer, frame, and region to focus your checks. Inspect the composition with `view_sprite` in memory.
+2. **Evaluate against the brief**.
+   - For repeating tiles, compare opposite edges with `read_pixels` (`x = 0` and `width - 1`, or `y = 0` and `height - 1`) along the intended repeat axes.
+   - Treat `lint_sprite` findings as evidence tied to a layer and coordinates. An isolated pixel can be a reflection, a highlight, or intentional texture. Report a violation only if it conflicts with an explicit rule, such as an area reserved for transparency or a flat area meant to be free of noise.
+   - Require outlines, symmetry, anatomy, shading, or smoothing only if specified by the request or design.
+3. **Report findings**.
+   - **Measurements**. Give dimensions, color mode, color count, and exact layer and `(x, y)` coordinates where relevant.
+   - **Explicit rules**. Explain what meets or conflicts with applicable rules and cite their sources in the request, sidecar, or master.
+   - **Visual observations and uncertainty**. Report observations on silhouette or contrast and suggest changes without applying them.
+   - **What could not be verified**. Identify missing data, rules, or visual input.";
         build_prompt(
-            "Auditoría estática de solo lectura con evidencia por capa y coordenada.",
+            "Review static artwork in read-only mode with evidence by layer and coordinate.",
             &[
                 &ctx,
                 PRECEDENCE_AND_NEUTRALITY,
@@ -354,11 +352,11 @@ impl AsepriteMcpServer {
 
     #[prompt(
         name = "poses",
-        description = "Define fotogramas clave, apoyos y ritmo de una animación con o sin esqueleto, dejando libres los intermedios."
+        description = "Set keyframes, supports, and timing for animation with or without a skeleton, leaving in-betweens open."
     )]
     async fn poses(&self, Parameters(args): Parameters<PosesArgs>) -> GetPromptResult {
         let ctx = format!(
-            "# Comando `/poses` · Estados clave y ritmo\n\n## Entradas recibidas\n{}",
+            "# `/poses` Set key poses and timing\n\n## Inputs\n{}",
             format_context(&[
                 ("filename", args.filename.as_deref()),
                 ("request", args.request.as_deref()),
@@ -367,19 +365,19 @@ impl AsepriteMcpServer {
             ])
         );
         let body = "\
-## Protocolo de ejecución
-1. **Lectura inicial**: consulta `read_design` y `get_sprite_info` (y `audit_animation` con `report_cels: true` si ya existen varios fotogramas) para conocer estructura, etiquetas, duraciones actuales y celdas vinculadas.
-2. **Construcción de claves según la naturaleza de la obra**:
-   - *Con estructura de huesos en el gemelo*: usa `place_cel` con `bone_rotations` calculados respecto al fotograma de referencia (`structure.frame`) para propagar giros de padre a descendientes sin acumular deriva, manteniendo fijo el apoyo declarado en `support`. Si `add_frames` o `duplicate_frames` copiaron celdas del fotograma previo, comprueba que no sean trabajo ajeno antes de pasar `overwrite: true` en `place_cel`.
-   - *Poses manuales o cambios de escorzo*: prepara los fotogramas necesarios con `add_frames`, `duplicate_frames` o `copy_frames` y redibuja la silueta en las capas editables correspondientes.
-   - *Efectos y piezas sin huesos* (destellos, pulsos, mecanismos simples, cambios de luz): define las claves variando área, posición, opacidad o color sin exigir ni crear esqueleto.
-3. **Ritmo, registro y contraejemplos**:
-   - Ajusta tiempos con `set_frame_duration` y etiquetas con `set_tag` solo cuando el ritmo o el rango estén definidos en el encargo o el diseño; no impongas 100 ms ni 12/24 fps por defecto, ni fuerces elasticidad orgánica en movimientos mecánicos o abstractos.
-   - Registra las claves, duraciones y restricciones acordadas en `animation` del gemelo mediante `update_design` cuando proceda.
-   - Contraejemplo crítico: **no rellenes de oficio los fotogramas intermedios** en este paso ni modifiques claves o etiquetas ajenas al encargo.
-4. **Verificación**: revisa las claves y tiempos con `get_sprite_info` y `view_sprite` en memoria (sin `output_filename`).";
+## Workflow
+1. **Inspect the work**. Use `read_design` and `get_sprite_info` to check the structure, tags, and durations. If there are multiple frames, use `audit_animation` with `report_cels: true` to identify cel links.
+2. **Build keyframes for the subject**.
+   - For bones defined in the sidecar, apply local angles in degrees with `place_cel` and `bone_rotations`. Rotations propagate from the reference frame (`structure.frame`) to descendants, with the declared `support` held fixed. If `add_frames` or `duplicate_frames` copied cels into the keyframes, use `overwrite: true` only if replacing those cels is within the authorized scope.
+   - For manual poses or changes in foreshortening, prepare frames with `add_frames`, `duplicate_frames`, or `copy_frames` and redraw the silhouette on the appropriate editable layers.
+   - For flashes, pulses, simple mechanisms, or other subjects without bones, key changes in area, position, opacity, or color as needed.
+3. **Set timing and record agreed decisions**.
+   - Use `set_frame_duration` and `set_tag` when timing or tag ranges are defined. Do not impose 100 ms, 12 or 24 fps, or organic elasticity on mechanical or abstract motion.
+   - If the user asks to save the agreed keys, durations, and constraints, record them as text in `changes.animation` via `update_design`.
+   - Leave in-betweens open and preserve keyframes and tags outside the request.
+4. **Verify**. Review keyframes and timing with `get_sprite_info` and `view_sprite` in memory.";
         build_prompt(
-            "Definición de fotogramas clave, apoyos y duraciones sin rellenar intermedios.",
+            "Set keyframes, supports, and durations while leaving in-betweens open.",
             &[
                 &ctx,
                 PRECEDENCE_AND_NEUTRALITY,
@@ -392,11 +390,11 @@ impl AsepriteMcpServer {
 
     #[prompt(
         name = "transicion",
-        description = "Completa los fotogramas intermedios entre claves existentes preservando extremos, ritmo y trabajo ajeno."
+        description = "Fill in-between frames between existing keyframes while preserving keyframes, timing, and other work."
     )]
     async fn transicion(&self, Parameters(args): Parameters<TransicionArgs>) -> GetPromptResult {
         let ctx = format!(
-            "# Comando `/transicion` · Intermedios entre claves\n\n## Entradas recibidas\n{}",
+            "# `/transicion` Build in-betweens between keyframes\n\n## Inputs\n{}",
             format_context(&[
                 ("filename", args.filename.as_deref()),
                 ("request", args.request.as_deref()),
@@ -406,18 +404,19 @@ impl AsepriteMcpServer {
             ])
         );
         let body = "\
-## Protocolo de ejecución
-1. **Verificación previa de extremos y huecos**:
-   - Consulta `read_design`, `get_sprite_info` y `audit_animation` (`report_cels: true`) sin exigir haber ejecutado antes `/espinas` ni `/poses` (las claves pueden haberse dibujado a mano).
-   - Confirma cuáles son los fotogramas clave de origen y destino y qué huecos intermedios existen. Si falta alguno de los dos extremos, si las claves son consecutivas (sin huecos libres) o si en el rango intermedio hay celdas ocupadas con trabajo ajeno o vinculadas fuera del encargo, **detente antes de sobrescribir o insertar fotogramas** y pide confirmación precisa (usa `overwrite: true` en `place_cel` o `tween_cels` solo cuando las celdas intermedias sean copias provisionales autorizadas para este tramo).
-2. **Elección del método de transición y contraejemplos**:
-   - *Transformación de celda* (`tween_cels`, `offset_cels`, `oscillate_cels`): adecuada para desplazamientos rectilíneos, pulsos de opacidad o escalado simple conservando ambas claves intactas.
-   - *Arcos articulados y acción secundaria*: usa `place_cel` con `bone_rotations` progresivos (permitiendo desfase o retardo en piezas hijas, como una pantalla que sigue al brazo) y retoca píxeles si la unión lo requiere. Contraejemplo: no interpoles un giro amplio alrededor de un pivote como traslación rígida con `tween_cels`, porque aplana el arco y desconecta la articulación.
-   - *Redibujado por píxeles*: empléalo cuando cambien la silueta, las oclusiones, los barridos o el subpíxel por variación de color.
-   - En un ciclo cerrado `1..N`, evita duplicar en `N` la pose idéntica de `1` salvo que el encargo pida una pausa expresa en el cierre.
-3. **Comprobación posterior**: verifica con `compare_frames`, `get_sprite_info` y `view_sprite` en memoria (con `onion_before`/`onion_after` si ayuda, nunca `output_filename`) que los extremos y la exposición total en `ms` se conservaron intactos.";
+## Workflow
+1. **Identify keyframes and gaps**.
+   - Use `read_design`, `get_sprite_info`, and `audit_animation` (`report_cels: true`). Keyframes can be hand-drawn. Earlier prompts are optional.
+   - Identify both keyframes and the target in-between frames. Stop before inserting frames or overwriting cels if a keyframe is missing, the keys are adjacent with no gap, or the target contains unrelated work or links outside scope. Ask for the missing endpoint or exact scope to authorize. Overwrite only placeholders the user has authorized replacing.
+2. **Choose a method that preserves the keyframes**.
+   - For position, opacity, or scale, use `tween_cels` with the keyframes as `start_frame` and `end_frame`. It edits only the frames strictly between them. Use it when the entire interval between the keys is in scope. Set `create: true` for empty cels and `overwrite: true` only for authorized placeholders.
+   - Use `offset_cels` and `oscillate_cels` only on the authorized in-between frames. These tools edit an inclusive range.
+   - For articulated arcs, use `place_cel` with progressive local `bone_rotations` on individual in-betweens. Add delay or a phase offset for requested secondary motion. Straight-line translation can flatten a wide rotation arc and disconnect a joint.
+   - Redraw pixels when changes in silhouette, occlusion, smear frames, or color-based subpixel effects call for it.
+   - For a closing segment that wraps to the first keyframe, place or redraw the in-betweens individually. Avoid duplicating the first pose on the final frame unless a hold is requested.
+3. **Verify**. Check durations with `get_sprite_info` and compare keyframes to their pre-edit state. Use `compare_frames` on adjacent frames and review with `view_sprite` in memory (optional `onion_before` and `onion_after`, never `output_filename`).";
         build_prompt(
-            "Construcción de intermedios entre claves respetando extremos, arcos y exposición.",
+            "Build in-betweens while preserving keyframes, motion arcs, and timing.",
             &[
                 &ctx,
                 PRECEDENCE_AND_NEUTRALITY,
@@ -430,14 +429,14 @@ impl AsepriteMcpServer {
 
     #[prompt(
         name = "validar-animacion",
-        description = "Audita en modo de solo lectura el orden de reproducción, tiempos, apoyos, pausas y continuidad de una secuencia."
+        description = "Audit playback order, timing, supports, holds, and continuity in read-only mode."
     )]
     async fn validar_animacion(
         &self,
         Parameters(args): Parameters<ValidarAnimacionArgs>,
     ) -> GetPromptResult {
         let ctx = format!(
-            "# Comando `/validar-animacion` · Auditoría temporal y de continuidad (solo lectura)\n\n## Entradas recibidas\n{}",
+            "# `/validar-animacion` Audit animation timing and continuity in read-only mode\n\n## Inputs\n{}",
             format_context(&[
                 ("filename", args.filename.as_deref()),
                 ("request", args.request.as_deref()),
@@ -446,23 +445,20 @@ impl AsepriteMcpServer {
             ])
         );
         let body = "\
-## Protocolo de inspección (solo lectura)
-1. **Orden real de reproducción y tiempos**:
-   - Consulta `read_design` (si falta el gemelo, continúa sin crear archivos) y `get_sprite_info` para obtener fotogramas, `durations_ms`, etiquetas y sentido (`Forward`, `Reverse`, `PingPong`, `PingPongReverse`), además de `list_slices` si hay pivotes.
-   - Resuelve la secuencia efectiva de pares consecutivos según el sentido de la etiqueta o el rango pedido. Evalúa el paso de cierre (`fin → inicio`, como `8 → 1`) **únicamente** si la etiqueta, el diseño o la solicitud indican que es un ciclo.
-2. **Evidencia por celdas, pares y apoyos**:
-   - Llama a `audit_animation` con `report_cels: true` para distinguir celdas vinculadas, ausencias y desplazamientos por capa, y usa `compare_frames` sobre los pares efectivamente reproducidos.
-   - Revisa puntos concretos con `read_pixels` y `view_sprite` en memoria (`onion_before`/`onion_after` opcionales, prohibido `output_filename`).
-3. **Criterios de diagnóstico y contraejemplos**:
-   - *Pausa intencional frente a duplicado accidental*: `changed_pixels == 0` respaldado por una celda vinculada o una retención prevista en el diseño es una pausa válida; dos celdas independientes idénticas sin pausa acordada se señalan como posible duplicación indicando cuántos `ms` acumulan.
-   - *Apoyos y pivotes*: una diferencia global entre fotogramas no demuestra por sí sola deslizamiento. Mide las coordenadas de la pieza de apoyo (`support`) y distingue una deriva involuntaria de 1 px en lienzo fijo frente a un desplazamiento coherente con movimiento de cámara o entorno.
-   - *Volumen variable*: en un destello, humo o efecto abstracto, cambiar de área o desaparecer puede ser el objetivo del encargo, no un defecto.
-4. **Estructura obligatoria del informe**:
-   - **Rango, sentido y duración total (`ms`)** efectivamente evaluados.
-   - **Hallazgos por par de fotogramas (`A → B`)**, capa y coordenadas con la evidencia medida.
-   - **Contraste con reglas explícitas** (gemelo, maestro o solicitud) frente a **observaciones con incertidumbre** y datos ausentes, sin modificar archivos.";
+## Read-only review
+1. **Determine playback order and timing**.
+   - Use `read_design` and `get_sprite_info` for frames, `durations_ms`, tags, and playback direction (`forward`, `reverse`, `pingpong`, or `pingpong_reverse`). Use `list_slices` when slice pivots matter.
+   - Determine the actual consecutive pairs for the requested range or tag. Check the last-to-first playback pair only for a loop specified by the tag, request, or design. Use the actual playback pair for the direction (for example, `8 → 1` for a forward loop).
+2. **Gather evidence by cel, frame pair, and support**.
+   - Use `audit_animation` with `report_cels: true` to identify linked or missing cels and layer offsets, and `compare_frames` on the actual playback pairs.
+   - Use `read_pixels` for specific locations and `view_sprite` in memory with optional `onion_before` or `onion_after`. Never pass `output_filename`.
+3. **Interpret the evidence against the brief**.
+   - For `changed_pixels == 0`, use cel links and any specified hold to interpret the repetition. Identical unlinked cels without a specified hold are a possible duplicate. Report the duration of the repeated pose in milliseconds.
+   - Measure the coordinates of the declared `support` and check applicable pivots. A global image difference alone cannot establish slipping. Distinguish one-pixel drift on a fixed canvas from intended motion of the camera or surroundings.
+   - Changes in area or disappearance may be intentional in a flash, smoke, or abstract effect.
+4. **Report findings**. Give the range, direction, and total playback time in milliseconds. For each finding, cite the frame pair (`A → B`), layer, relevant coordinates, and measured evidence. State which explicit rules were met or violated and where they came from. Note uncertain observations and missing evidence.";
         build_prompt(
-            "Revisión de solo lectura de tiempos, sentido, apoyos, pausas y cierre de animación.",
+            "Review animation timing, playback direction, supports, holds, and loop closure in read-only mode.",
             &[
                 &ctx,
                 PRECEDENCE_AND_NEUTRALITY,

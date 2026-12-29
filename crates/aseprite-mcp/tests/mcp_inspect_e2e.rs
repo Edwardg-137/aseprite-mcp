@@ -240,7 +240,12 @@ async fn catalog_and_inspection() {
             prompt.name
         );
         let args = prompt.arguments.as_ref().expect("argumentos del prompt");
-        assert!(args.iter().any(|a| a.name == "filename"));
+        assert!(args.iter().any(|a| {
+            a.name == "filename"
+                && a.description
+                    .as_deref()
+                    .is_some_and(|d| d.starts_with("Path to "))
+        }));
         assert!(args.iter().any(|a| a.name == "request"));
         assert!(args.iter().all(|a| a.required == Some(false)));
     }
@@ -1582,7 +1587,10 @@ async fn prompts_isolation_and_read_only_contracts() {
         assert_eq!(bare.messages.len(), 1);
         assert_eq!(bare.messages[0].role, Role::User);
         let bare_text = &bare.messages[0].content.as_text().unwrap().text;
-        assert!(bare_text.contains("Sin argumentos explícitos"), "{name}");
+        assert!(
+            bare_text.contains("No explicit arguments were supplied"),
+            "{name}"
+        );
 
         // 2. Invocación con valores nulos/vacíos y con argumentos completos
         let null_res = client
@@ -1602,7 +1610,7 @@ async fn prompts_isolation_and_read_only_contracts() {
                 .as_text()
                 .unwrap()
                 .text
-                .contains("Sin argumentos explícitos")
+                .contains("No explicit arguments were supplied")
         );
 
         let full = client
@@ -1613,28 +1621,38 @@ async fn prompts_isolation_and_read_only_contracts() {
             .await
             .unwrap_or_else(|e| panic!("prompt {name} completo: {e}"));
         let text = &full.messages[0].content.as_text().unwrap().text;
+        assert!(text.starts_with(&format!("# `/{name}` ")));
+        for (arg, value) in full_args.as_object().unwrap() {
+            assert!(text.contains(&format!("- `{arg}`: {}", value.as_str().unwrap())));
+        }
 
         // Precedencia artística, neutralidad y política de referencias (3 alcances + sin visión)
         assert!(
-            text.contains("solicitud") && text.contains("gemelo") && text.contains("maestro"),
+            text.contains(
+                "the user's current request first, followed by the work's design sidecar"
+            ) && text.contains("then its linked master"),
             "{name}"
         );
         assert!(
-            text.contains("Descripción puntual")
-                && text.contains("Aplicación puntual")
-                && text.contains("Persistencia explícita")
-                && text.contains("carece de entrada visual"),
+            text.contains("Description only")
+                && text.contains("One-time application")
+                && text.contains("Explicit persistence")
+                && text.contains("only when the user requests it and this command permits editing")
+                && text.contains("In an editing command, use `update_design` only if")
+                && text.contains("the client cannot provide visual input"),
             "{name}"
         );
         assert!(
-            text.contains("sin invocar otro prompt"),
+            text.contains("without invoking another prompt"),
             "debe prohibir encadenamiento en {name}"
         );
 
         if is_read_only {
             assert!(
-                text.contains("prohibido pasar `output_filename`")
-                    && text.contains("exclusivamente de lectura"),
+                text.contains("never pass `output_filename`")
+                    && text.contains("This command is strictly read-only")
+                    && text
+                        .contains("This also applies if asked to apply or save a reference trait"),
                 "lectura estricta en {name}"
             );
         } else {
@@ -1642,6 +1660,11 @@ async fn prompts_isolation_and_read_only_contracts() {
                 text.contains("snapshot_id") && text.contains("revert_snapshot"),
                 "trazabilidad de respaldo en {name}"
             );
+        }
+
+        if name == "transicion" {
+            assert!(text.contains("It edits only the frames strictly between them"));
+            assert!(text.contains("These tools edit an inclusive range"));
         }
 
         // Rechazo de campos desconocidos en prompts/get

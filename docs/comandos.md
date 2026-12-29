@@ -2,6 +2,8 @@
 
 Cada comando se usa por separado, se puede repetir o se puede saltar. La barra representa la invocación en el cliente; los prompts MCP están registrados sin ella (`boceto`, `espinas`, `acabado`, `validar`, `poses`, `transicion` y `validar-animacion`). Todos sus argumentos son cadenas opcionales (`filename`, `request` y, según el comando, `layer`, `frame` o `frames`, `region` y `tag`). Obtener un prompt devuelve sus instrucciones en memoria sin tocar el disco. Al terminar, el modelo puede sugerir otro paso y espera a que lo solicites.
 
+El servidor entrega al modelo las instrucciones y descripciones de los prompts en inglés. Puedes formular tu solicitud en español y recibir la respuesta en el mismo idioma.
+
 ## Elegir un recorrido
 
 | Quiero… | Recorrido posible |
@@ -46,7 +48,7 @@ Revisa el dibujo según el encargo. Distingue los datos medidos, los incumplimie
 
 ## /poses
 
-Define los estados clave y su ritmo. Admite estructuras, poses manuales y formas sin articulaciones. Registra las claves, duraciones y restricciones acordadas en el gemelo. Deja libres los intermedios y protege los fotogramas ajenos al encargo.
+Define los estados clave y su ritmo. Admite estructuras, poses manuales y formas sin articulaciones. Si pides guardar las claves, duraciones y restricciones acordadas, las registra en el gemelo. Deja libres los intermedios y protege los fotogramas ajenos al encargo.
 
 > `/poses` En ocho fotogramas de 100 ms, prepara la lámpara erguida en 1 e inclinada en 5. Mantén la base fija y deja que la pantalla siga al segundo brazo.
 

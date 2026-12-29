@@ -6,7 +6,7 @@ El desarrollo de `v0.1.0` es incremental. Describe las funciones previstas en fu
 
 - Rama principal `main`. Un cambio comprobable por commit, con el asunto en español, en infinitivo y sin punto final.
 - Usa `feat:` para capacidades, `fix:` para correcciones, `docs:` para documentación y `chore:` para mantenimiento. Ejemplo de asunto válido — `docs: definir la restauración del sprite y su gemelo`.
-- Escribe en español la documentación, los comentarios, los diagnósticos y los comandos artísticos. Conserva en inglés los identificadores de Rust, las herramientas MCP y sus parámetros.
+- Escribe en español la documentación, los comentarios, los diagnósticos y los nombres de los comandos artísticos. Escribe en inglés los textos, las descripciones y la ayuda de los argumentos de los prompts MCP, así como las instrucciones del servidor. Conserva en inglés los identificadores de Rust, las herramientas MCP y sus parámetros.
 - Guarda texto UTF-8 con finales LF. Conserva la licencia MIT, sus avisos y la autoría real de las contribuciones.
 
 ## Criterio artístico
