@@ -4,7 +4,10 @@ use aseprite_format::{ColorMode, LayerSpec, Rgba, SpriteBuilder, SpriteFile, Tag
 use aseprite_mcp::AsepriteMcpServer;
 use rmcp::{
     ClientHandler, ServiceExt,
-    model::{CallToolRequestParams, ClientCapabilities, ClientConfig, Implementation},
+    model::{
+        CallToolRequestParams, ClientCapabilities, ClientConfig, GetPromptRequestParams,
+        Implementation, Role,
+    },
 };
 use serde_json::{Value, json};
 
@@ -208,6 +211,38 @@ async fn catalog_and_inspection() {
                 .is_some(),
             matches!(tool.name.as_ref(), "copy_sprite" | "view_sprite")
         );
+    }
+
+    // 1b. Verificar el catálogo exacto de los siete prompts independientes (T15)
+    let prompts = client.list_all_prompts().await.expect("listar prompts");
+    let prompt_names: HashSet<String> = prompts.iter().map(|p| p.name.clone()).collect();
+    let expected_prompts: HashSet<String> = [
+        "boceto",
+        "espinas",
+        "acabado",
+        "validar",
+        "poses",
+        "transicion",
+        "validar-animacion",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    assert_eq!(prompt_names, expected_prompts);
+    assert_eq!(prompts.len(), expected_prompts.len());
+    for prompt in &prompts {
+        assert!(
+            prompt
+                .description
+                .as_deref()
+                .is_some_and(|d| !d.trim().is_empty()),
+            "descripción vacía en {}",
+            prompt.name
+        );
+        let args = prompt.arguments.as_ref().expect("argumentos del prompt");
+        assert!(args.iter().any(|a| a.name == "filename"));
+        assert!(args.iter().any(|a| a.name == "request"));
+        assert!(args.iter().all(|a| a.required == Some(false)));
     }
 
     // 2. get_sprite_info con include_bounds
@@ -465,6 +500,7 @@ fn session_with(
     );
     assert_eq!(init["serverInfo"]["name"], "aseprite-mcp");
     assert!(init["capabilities"]["tools"].is_object());
+    assert!(init["capabilities"]["prompts"].is_object());
     assert!(init["capabilities"].get("resources").is_none());
     writeln!(
         input,
@@ -477,7 +513,12 @@ fn session_with(
         json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
     );
     assert_eq!(tools["tools"].as_array().unwrap().len(), 67);
-    let mut id = 2;
+    let prompts = request(
+        &mut input,
+        json!({"jsonrpc":"2.0","id":3,"method":"prompts/list","params":{}}),
+    );
+    assert_eq!(prompts["prompts"].as_array().unwrap().len(), 7);
+    let mut id = 3;
     run(&mut |name, args| {
         id += 1;
         request(
@@ -1468,6 +1509,523 @@ fn real_scope() {
                 .unwrap()
                 .len(),
             1
+        );
+    });
+}
+
+#[tokio::test]
+async fn prompts_isolation_and_read_only_contracts() {
+    let sprite_path = fixture();
+    let sprite_str = sprite_path.to_string_lossy().to_string();
+    let dir = sprite_path.parent().unwrap().to_path_buf();
+    let entries_before: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+
+    let (server_io, client_io) = tokio::io::duplex(64 * 1024);
+    let server = AsepriteMcpServer::default();
+    let server_task = tokio::spawn(async move {
+        let running = server.serve(server_io).await.expect("iniciar servidor MCP");
+        let _ = running.waiting().await;
+    });
+    let client = TestMcpClient
+        .serve(client_io)
+        .await
+        .expect("conectar cliente MCP");
+
+    let cases = [
+        (
+            "boceto",
+            json!({"filename": &sprite_str, "request": "Baldosa de río continuo", "layer": "Agua", "region": "0,0,8,8"}),
+            false,
+        ),
+        (
+            "espinas",
+            json!({"filename": "nuevo.aseprite", "request": "Lámpara articulada 48x64", "layer": "Guías/Ejes", "frame": "1"}),
+            false,
+        ),
+        (
+            "acabado",
+            json!({"filename": &sprite_str, "request": "Ajustar solo uniones", "layer": "Actor/Cuerpo", "frames": "1-2", "region": "2,2,2,2"}),
+            false,
+        ),
+        (
+            "validar",
+            json!({"filename": &sprite_str, "request": "Revisar reflejo en (6,6)", "layer": "Actor/Cuerpo", "frame": "1", "region": "0,0,8,8"}),
+            true,
+        ),
+        (
+            "poses",
+            json!({"filename": &sprite_str, "request": "Claves en 1 y 5 de 100 ms", "frames": "1,5", "tag": "idle"}),
+            false,
+        ),
+        (
+            "transicion",
+            json!({"filename": &sprite_str, "request": "Completar 2-4 con arco", "frames": "2-4", "layer": "Actor/Cuerpo", "tag": "idle"}),
+            false,
+        ),
+        (
+            "validar-animacion",
+            json!({"filename": &sprite_str, "request": "Revisar ciclo y apoyo fijo", "frames": "1-2", "tag": "idle"}),
+            true,
+        ),
+    ];
+
+    for (name, full_args, is_read_only) in cases {
+        // 1. Invocación sin argumentos (trabajo nuevo o consulta abierta)
+        let bare = client
+            .get_prompt(GetPromptRequestParams::new(name))
+            .await
+            .unwrap_or_else(|e| panic!("prompt {name} sin argumentos: {e}"));
+        assert!(bare.description.as_deref().is_some_and(|d| !d.is_empty()));
+        assert_eq!(bare.messages.len(), 1);
+        assert_eq!(bare.messages[0].role, Role::User);
+        let bare_text = &bare.messages[0].content.as_text().unwrap().text;
+        assert!(bare_text.contains("Sin argumentos explícitos"), "{name}");
+
+        // 2. Invocación con valores nulos/vacíos y con argumentos completos
+        let null_res = client
+            .get_prompt(
+                GetPromptRequestParams::new(name).with_arguments(
+                    json!({"filename": null, "request": "   "})
+                        .as_object()
+                        .unwrap()
+                        .clone(),
+                ),
+            )
+            .await
+            .unwrap_or_else(|e| panic!("prompt {name} con nulos: {e}"));
+        assert!(
+            null_res.messages[0]
+                .content
+                .as_text()
+                .unwrap()
+                .text
+                .contains("Sin argumentos explícitos")
+        );
+
+        let full = client
+            .get_prompt(
+                GetPromptRequestParams::new(name)
+                    .with_arguments(full_args.as_object().unwrap().clone()),
+            )
+            .await
+            .unwrap_or_else(|e| panic!("prompt {name} completo: {e}"));
+        let text = &full.messages[0].content.as_text().unwrap().text;
+
+        // Precedencia artística, neutralidad y política de referencias (3 alcances + sin visión)
+        assert!(
+            text.contains("solicitud") && text.contains("gemelo") && text.contains("maestro"),
+            "{name}"
+        );
+        assert!(
+            text.contains("Descripción puntual")
+                && text.contains("Aplicación puntual")
+                && text.contains("Persistencia explícita")
+                && text.contains("carece de entrada visual"),
+            "{name}"
+        );
+        assert!(
+            text.contains("sin invocar otro prompt"),
+            "debe prohibir encadenamiento en {name}"
+        );
+
+        if is_read_only {
+            assert!(
+                text.contains("prohibido pasar `output_filename`")
+                    && text.contains("exclusivamente de lectura"),
+                "lectura estricta en {name}"
+            );
+        } else {
+            assert!(
+                text.contains("snapshot_id") && text.contains("revert_snapshot"),
+                "trazabilidad de respaldo en {name}"
+            );
+        }
+
+        // Rechazo de campos desconocidos en prompts/get
+        let bad = client
+            .get_prompt(
+                GetPromptRequestParams::new(name)
+                    .with_arguments(json!({"unknown_arg": "x"}).as_object().unwrap().clone()),
+            )
+            .await;
+        assert!(bad.is_err(), "campo desconocido debe rechazarse en {name}");
+    }
+
+    // Invocar lecturas de validación sobre un sprite sin gemelo ni maestro (T16)
+    for (tool, args) in [
+        ("read_design", json!({"filename": &sprite_str})),
+        (
+            "get_sprite_info",
+            json!({"filename": &sprite_str, "include_bounds": true}),
+        ),
+        ("lint_sprite", json!({"filename": &sprite_str, "frame": 1})),
+        (
+            "audit_animation",
+            json!({"filename": &sprite_str, "report_cels": true}),
+        ),
+        (
+            "compare_frames",
+            json!({"filename": &sprite_str, "frame_a": 1, "frame_b": 2}),
+        ),
+        (
+            "view_sprite",
+            json!({"filename": &sprite_str, "frames": "1-2"}),
+        ),
+    ] {
+        let res = client
+            .call_tool(
+                CallToolRequestParams::new(tool).with_arguments(args.as_object().unwrap().clone()),
+            )
+            .await
+            .unwrap();
+        assert_ne!(res.is_error, Some(true), "{tool}");
+    }
+
+    let entries_after: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(
+        entries_before, entries_after,
+        "lectura pura sin archivos nuevos"
+    );
+
+    client.cancel().await.expect("cerrar cliente MCP");
+    server_task.abort();
+    check_and_remove(&sprite_path);
+}
+
+#[test]
+fn animation_validation_evidence_and_project_isolation() {
+    // T17: deriva de 1 px en apoyo, pausa prevista (vinculada), duplicado no vinculado y cierre 8 -> 1
+    let tmp = tempfile::tempdir().unwrap();
+    let anim_dir = tmp.path().join("anim");
+    std::fs::create_dir(&anim_dir).unwrap();
+    let anim_path = anim_dir.join("ciclo.aseprite");
+
+    let mut b = SpriteBuilder::new(8, 8, ColorMode::Rgba);
+    let support = b.add_layer(LayerSpec::image("Base"));
+    let body = b.add_layer(LayerSpec::image("Brazo"));
+    b.add_tag("ciclo", 1, 8, TagDirection::Forward);
+
+    let pixel = |x: usize, y: usize, rgba: [u8; 4]| {
+        let mut buf = vec![0u8; 8 * 8 * 4];
+        let off = (y * 8 + x) * 4;
+        buf[off..off + 4].copy_from_slice(&rgba);
+        buf
+    };
+    let base_ok = pixel(3, 7, [120, 80, 40, 255]);
+    let base_drift = pixel(4, 7, [120, 80, 40, 255]); // deriva de 1 px en frame 8
+
+    for idx in 0..8u16 {
+        let f = b.add_frame(100);
+        if idx == 7 {
+            b.add_compressed_cel(f, support, 0, 0, 8, 8, 255, 0, &base_drift);
+        } else if idx == 0 {
+            b.add_compressed_cel(f, support, 0, 0, 8, 8, 255, 0, &base_ok);
+        } else {
+            b.add_linked_cel(f, support, 0, 0, 255, 0);
+        }
+
+        match idx {
+            // Frame 1: inicio en x=2
+            0 => {
+                b.add_compressed_cel(
+                    f,
+                    body,
+                    0,
+                    0,
+                    8,
+                    8,
+                    255,
+                    0,
+                    &pixel(2, 3, [40, 180, 220, 255]),
+                );
+            }
+            // Frame 2 y Frame 3 (pausa prevista mediante vínculo a frame 2)
+            1 => {
+                b.add_compressed_cel(
+                    f,
+                    body,
+                    0,
+                    0,
+                    8,
+                    8,
+                    255,
+                    0,
+                    &pixel(3, 3, [40, 180, 220, 255]),
+                );
+            }
+            2 => {
+                b.add_linked_cel(f, body, 0, 0, 255, 1);
+            }
+            // Frame 4 y Frame 5 (duplicado accidental: celdas independientes idénticas)
+            3 | 4 => {
+                b.add_compressed_cel(
+                    f,
+                    body,
+                    0,
+                    0,
+                    8,
+                    8,
+                    255,
+                    0,
+                    &pixel(5, 3, [40, 180, 220, 255]),
+                );
+            }
+            // Frame 6, 7 y 8 (cierre discontinuo en 8 -> 1 porque brazo queda en x=6)
+            5 => {
+                b.add_compressed_cel(
+                    f,
+                    body,
+                    0,
+                    0,
+                    8,
+                    8,
+                    255,
+                    0,
+                    &pixel(6, 3, [40, 180, 220, 255]),
+                );
+            }
+            6 => {
+                b.add_compressed_cel(
+                    f,
+                    body,
+                    0,
+                    0,
+                    8,
+                    8,
+                    255,
+                    0,
+                    &pixel(4, 3, [40, 180, 220, 255]),
+                );
+            }
+            _ => {
+                b.add_compressed_cel(
+                    f,
+                    body,
+                    0,
+                    0,
+                    8,
+                    8,
+                    255,
+                    0,
+                    &pixel(6, 3, [40, 180, 220, 255]),
+                );
+            }
+        }
+    }
+    let anim_bytes = b.build();
+    std::fs::write(&anim_path, &anim_bytes).unwrap();
+
+    session(&anim_dir, |call| {
+        let info = data(call(
+            "get_sprite_info",
+            json!({"filename": "ciclo.aseprite"}),
+        ));
+        let total_ms: u64 = info["durations_ms"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap())
+            .sum();
+        assert_eq!(total_ms, 800);
+
+        let audit = data(call(
+            "audit_animation",
+            json!({"filename": "ciclo.aseprite", "report_cels": true}),
+        ));
+        // Frame 3 de Brazo está vinculado a frame 2 (pausa explícita), mientras que frame 5 no tiene vínculo
+        let cels_f3 = audit["cels"][2]["cels"].as_array().unwrap();
+        let brazo_f3 = cels_f3.iter().find(|c| c["layer"] == "Brazo").unwrap();
+        assert_eq!(brazo_f3["linked_frame"], 2);
+        let cels_f5 = audit["cels"][4]["cels"].as_array().unwrap();
+        let brazo_f5 = cels_f5.iter().find(|c| c["layer"] == "Brazo").unwrap();
+        assert!(brazo_f5["linked_frame"].is_null());
+
+        let pause_cmp = data(call(
+            "compare_frames",
+            json!({"filename": "ciclo.aseprite", "frame_a": 2, "frame_b": 3}),
+        ));
+        assert_eq!(pause_cmp["changed_pixels"], 0);
+
+        let dup_cmp = data(call(
+            "compare_frames",
+            json!({"filename": "ciclo.aseprite", "frame_a": 4, "frame_b": 5}),
+        ));
+        assert_eq!(dup_cmp["changed_pixels"], 0);
+
+        // Cierre discontinuo 8 -> 1 y deriva de 1 px en Base verificada por coordenada exacta
+        let loop_cmp = data(call(
+            "compare_frames",
+            json!({"filename": "ciclo.aseprite", "frame_a": 8, "frame_b": 1}),
+        ));
+        assert_eq!(loop_cmp["changed_pixels"], 4);
+        let base_f1 = data(call(
+            "read_pixels",
+            json!({"filename": "ciclo.aseprite", "layer": "Base", "frame": 1, "region": "3,7,2,1", "format": "rgba"}),
+        ));
+        let base_f8 = data(call(
+            "read_pixels",
+            json!({"filename": "ciclo.aseprite", "layer": "Base", "frame": 8, "region": "3,7,2,1", "format": "rgba"}),
+        ));
+        assert_eq!(base_f1["pixels"][0]["a"], 255);
+        assert_eq!(base_f1["pixels"][1]["a"], 0);
+        assert_eq!(base_f8["pixels"][0]["a"], 0);
+        assert_eq!(base_f8["pixels"][1]["a"], 255);
+    });
+    assert_eq!(std::fs::read(&anim_path).unwrap(), anim_bytes);
+    assert!(!anim_dir.join("ciclo.design.md").exists());
+    assert!(!anim_dir.join(".aseprite-backups").exists());
+
+    // T19 y T23: dos proyectos con maestros opuestos, un tercero sin estilo y persistencia explícita de referencia
+    let p_a = tmp.path().join("proyecto_a");
+    let p_b = tmp.path().join("proyecto_b");
+    let p_c = tmp.path().join("proyecto_c");
+    for d in [&p_a, &p_b, &p_c] {
+        std::fs::create_dir(d).unwrap();
+    }
+    std::fs::write(p_c.join("libre.aseprite"), &anim_bytes).unwrap();
+
+    session(&p_a, |call| {
+        data(call(
+            "update_design",
+            json!({"filename": "master-icono.design.md", "changes": {
+                "style": {"contorno": "1px negro", "sombras": "planas"},
+                "palette": {"Borde": "#10121C"}
+            }}),
+        ));
+        data(call(
+            "update_design",
+            json!({"filename": "llave.design.md", "changes": {
+                "master": "master-icono.design.md",
+                "style": {"sombras": "tramado Bayer"}
+            }}),
+        ));
+        let eff = data(call(
+            "read_design",
+            json!({"filename": "llave.aseprite", "request": {"style": {"contorno": "sin contorno en diente"}}}),
+        ));
+        assert_eq!(
+            eff["effective"]["style.contorno"]["value"],
+            "sin contorno en diente"
+        );
+        assert_eq!(eff["effective"]["style.contorno"]["source"], "request");
+        assert_eq!(eff["effective"]["style.sombras"]["value"], "tramado Bayer");
+        assert_eq!(eff["effective"]["style.sombras"]["source"], "twin");
+        assert_eq!(eff["effective"]["palette.Borde"]["source"], "master");
+
+        // Guardar explícitamente un rasgo extraído de referencia solo en el gemelo deja intacto el maestro (T23)
+        let master_before = std::fs::read(p_a.join("master-icono.design.md")).unwrap();
+        let saved = data(call(
+            "update_design",
+            json!({"filename": "llave.design.md", "changes": {
+                "palette": {"Metal": "#9AA7B8"},
+                "reference": "referencias/metal.png (solo paleta metálica autorizada)",
+                "decision": "Guardar únicamente el tono metálico extraído de referencias/metal.png en el gemelo."
+            }}),
+        ));
+        assert!(saved["snapshot_id"].as_str().is_some_and(|s| !s.is_empty()));
+        assert_eq!(
+            std::fs::read(p_a.join("master-icono.design.md")).unwrap(),
+            master_before
+        );
+    });
+
+    session(&p_b, |call| {
+        data(call(
+            "update_design",
+            json!({"filename": "master-paisaje.design.md", "changes": {
+                "style": {"contorno": "sin contorno", "sombras": "planos atmosféricos"},
+                "palette": {"Cielo": "#5C8AB8"}
+            }}),
+        ));
+        data(call(
+            "update_design",
+            json!({"filename": "valle.design.md", "changes": {"master": "master-paisaje.design.md"}}),
+        ));
+        let eff = data(call("read_design", json!({"filename": "valle.aseprite"})));
+        assert_eq!(eff["effective"]["style.contorno"]["value"], "sin contorno");
+        assert!(eff["effective"].get("palette.Borde").is_none());
+        assert!(eff["effective"].get("palette.Metal").is_none());
+    });
+
+    session(&p_c, |call| {
+        let eff = data(call("read_design", json!({"filename": "libre.aseprite"})));
+        assert_eq!(eff["exists"], false);
+        assert_eq!(eff["effective"], json!({}));
+        assert!(!p_c.join("libre.design.md").exists());
+    });
+}
+
+#[test]
+#[ignore = "Requiere ASEPRITE_PATH real"]
+fn real_rotated_cel_local_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::var("ASEPRITE_PATH").unwrap();
+    let file = "rotado.aseprite";
+    session_with(dir.path(), &exe, |call| {
+        data(call(
+            "create_canvas",
+            json!({"filename": file, "width": 24, "height": 24}),
+        ));
+        data(call(
+            "add_frames",
+            json!({"filename": file, "count": 1, "duration_ms": 100}),
+        ));
+        for layer in ["Base", "Pieza"] {
+            data(call(
+                "add_layer",
+                json!({"filename": file, "layer_name": layer}),
+            ));
+        }
+        data(call(
+            "draw_rect",
+            json!({"filename": file, "layer": "Base", "frame": 1, "x": 10, "y": 18, "width": 4, "height": 3, "color": "#805030", "fill": true}),
+        ));
+        data(call(
+            "draw_rect",
+            json!({"filename": file, "layer": "Pieza", "frame": 1, "x": 10, "y": 8, "width": 4, "height": 6, "color": "#FFD060", "fill": true}),
+        ));
+        data(call(
+            "update_design",
+            json!({"filename": file, "changes": {"structure": {
+                "frame": 1,
+                "support": "base",
+                "bones": [
+                    {"name": "base", "pivot": [12, 20], "end": [12, 18], "layer": "Base"},
+                    {"name": "pieza", "parent": "base", "pivot": [12, 18], "end": [12, 8], "layer": "Pieza"}
+                ]
+            }}}),
+        ));
+        data(call(
+            "place_cel",
+            json!({"filename": file, "frame": 2, "overwrite": true, "bone_rotations": {"pieza": 15}}),
+        ));
+        // Margen transparente expandido fuera de 24x24: replace_color local funciona
+        let ok = data(call(
+            "replace_color",
+            json!({"filename": file, "layer": "Pieza", "frame": 2, "region": "8,4,14,16", "from_color": "#FFD060", "to_color": "#FFF0A0"}),
+        ));
+        assert!(ok["changed_pixels"].as_u64().unwrap() > 0);
+        // Si desplazamos píxeles opacos reales fuera del lienzo, la guarda detiene la edición
+        data(call(
+            "place_cel",
+            json!({"filename": file, "layer": "Pieza", "frame": 2, "x": 18, "y": 0}),
+        ));
+        let blocked = call(
+            "replace_color",
+            json!({"filename": file, "layer": "Pieza", "frame": 2, "from_color": "#FFF0A0", "to_color": "#FF0000"}),
+        );
+        assert_eq!(blocked["isError"], true);
+        assert!(
+            blocked["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("Región fuera del lienzo")
         );
     });
 }
