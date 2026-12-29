@@ -2,12 +2,28 @@
 
 ## Elegir el binario
 
-- **Desde un paquete**. Extrae el ZIP completo en una carpeta de confianza. El sufijo del nombre indica la arquitectura, el sistema y el entorno objetivo de Rust, por ejemplo `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu` o `aarch64-apple-darwin`. Usa `aseprite-mcp.exe` en Windows y `aseprite-mcp` en Linux o macOS. Si el extractor omite el permiso de ejecución en Linux o macOS, aplica `chmod +x ./aseprite-mcp` en la carpeta extraída.
+- **Desde un paquete**. Descarga el ZIP de tu plataforma en la [instalación rápida](../README.md#instalación-rápida) y extráelo. Esta opción funciona sin Rust. Usa `aseprite-mcp.exe` en Windows y `aseprite-mcp` en Linux o macOS. Si el extractor omite el permiso de ejecución en Linux o macOS, aplica `chmod +x ./aseprite-mcp` en la carpeta extraída.
 - **Desde el código**. Usa Rust estable (mínimo 1.88) y el enlazador de tu plataforma. Desde la raíz ejecuta `cargo build --release --locked -p aseprite-mcp`. El ejecutable queda en `target/release/`.
 
 Aseprite se instala por separado. Hazlo accesible en el `PATH` del cliente o indica su ejecutable con `ASEPRITE_PATH` para crear lienzos, dibujar, modificar capas o fotogramas, importar imágenes y ejecutar Lua. Inspección, vistas, exportación, copia exacta, diseño e historial funcionan sin lanzarlo. Consulta los [límites de arquitectura](arquitectura.md#límites) y las [condiciones de escritura](arquitectura.md#alcance-de-una-edición).
 
-## Configurar el cliente
+## Codex con Aseprite
+
+Si Aseprite está fuera de `PATH`, usa `--env` al registrar `aseprite`. Sustituye ambas rutas por las de tu instalación y ejecuta el comando de tu sistema.
+
+```powershell
+# Windows
+codex mcp add aseprite --env "ASEPRITE_PATH=C:/Program Files/Aseprite/Aseprite.exe" -- "C:/Herramientas/aseprite-mcp/aseprite-mcp.exe"
+```
+
+```sh
+# Linux o macOS
+codex mcp add aseprite --env "ASEPRITE_PATH=/ruta/a/aseprite" -- "/ruta/a/aseprite-mcp/aseprite-mcp"
+```
+
+Comprueba la entrada con `codex mcp list` y reinicia la sesión. [Documentación oficial de MCP en Codex](https://developers.openai.com/codex/mcp)
+
+## Configurar otros clientes MCP
 
 Crea una conexión MCP local con transporte `stdio`. Usa la ruta absoluta del servidor como `command` y deja vacía la lista `args`. Pasa `ASEPRITE_PATH` en el entorno del proceso solo si necesitas indicar el ejecutable de Aseprite. Cada cliente tiene su propio archivo o pantalla de configuración.
 

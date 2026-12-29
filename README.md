@@ -4,19 +4,38 @@ Servidor MCP en Rust para crear, inspeccionar y editar cualquier tipo de pixel a
 
 **La dirección artística pertenece a cada proyecto.** El MCP no impondrá estética, orientación, perspectiva, resolución, paleta, proporciones ni nivel de detalle. Solo analizará el estilo de una imagen de referencia cuando lo pidas expresamente.
 
-**v0.1.0 · Candidato local.** El servidor ofrece 67 herramientas y siete prompts independientes. Las consultas, exportaciones, copia exacta, diseños, historial y obtención de prompts funcionan sin Aseprite instalado. Para crear lienzos, editar sprites, importar capas o ejecutar Lua configura `ASEPRITE_PATH` con la ruta del ejecutable o incorpora Aseprite a `PATH` en el entorno del servidor.
+El servidor ofrece 67 herramientas y siete prompts independientes. Puedes inspeccionar sprites, exportar, copiar, consultar diseños y restaurar versiones sin Aseprite instalado. Las operaciones de dibujo y edición gráfica usan Aseprite.
 
-## Instalar y conectar
+## Instalación rápida
 
-Extrae el ZIP para tu plataforma y arquitectura o compila desde la raíz del repositorio con Rust 1.88 o posterior.
+Descarga el ZIP de [v0.1.0](https://github.com/Edwardg-137/aseprite-mcp/releases/tag/v0.1.0) y extráelo en la carpeta donde quieras conservar el servidor. El ejecutable viene listo para usar.
 
-```sh
-cargo build --release --locked -p aseprite-mcp
+- [Windows x64](https://github.com/Edwardg-137/aseprite-mcp/releases/download/v0.1.0/aseprite-mcp-v0.1.0-x86_64-pc-windows-msvc.zip)
+- [Linux x64](https://github.com/Edwardg-137/aseprite-mcp/releases/download/v0.1.0/aseprite-mcp-v0.1.0-x86_64-unknown-linux-gnu.zip)
+- [macOS Apple Silicon](https://github.com/Edwardg-137/aseprite-mcp/releases/download/v0.1.0/aseprite-mcp-v0.1.0-aarch64-apple-darwin.zip)
+
+### Codex
+
+Registra el servidor con la ruta absoluta al ejecutable extraído. Usa el comando de tu sistema.
+
+```powershell
+# Windows
+codex mcp add aseprite -- "C:/Herramientas/aseprite-mcp/aseprite-mcp.exe"
 ```
 
-Configura el cliente MCP para iniciar el binario extraído o el que generó Cargo en `target/release/` por `stdio`, sin argumentos. El cliente intercambia JSON-RPC por `stdout` y `stdin`. La ayuda `--help` se imprime en `stderr`.
+```sh
+# Linux o macOS
+chmod +x /ruta/a/aseprite-mcp/aseprite-mcp
+codex mcp add aseprite -- /ruta/a/aseprite-mcp/aseprite-mcp
+```
 
-[Instalación, configuración de clientes, primera prueba y migración](docs/instalacion.md)
+Comprueba el registro con `codex mcp list` y abre una nueva sesión de Codex. Para dibujar o editar, instala Aseprite y déjalo en `PATH` o [indica su ruta al registrar el servidor](docs/instalacion.md#codex-con-aseprite).
+
+### Otros CLI e IDE
+
+Añade un servidor MCP local de tipo `stdio`. En `command` pon la ruta absoluta al ejecutable que extrajiste y deja `args` vacío. Si Aseprite está fuera de `PATH`, configura `ASEPRITE_PATH` con su ruta absoluta en el entorno del servidor.
+
+[Configuración JSON, compilación desde el código, primera prueba y migración](docs/instalacion.md)
 
 ## Herramientas
 
