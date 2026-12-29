@@ -8,6 +8,8 @@
 
 # Compilación y análisis local
 /target/
+
+# Artefactos locales de Graphify
 /graphify-out/
 
 # Configuración personal y archivos temporales
