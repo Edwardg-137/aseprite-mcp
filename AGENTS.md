@@ -2,6 +2,8 @@
 
 Lee [README.md](README.md) y [CONTRIBUTING.md](CONTRIBUTING.md). Si existe `planeacion/`, consulta primero `00-vision.md` y `06-fases-desarrollo.md`. La documentación pública debe poder entenderse sin esos archivos locales.
 
+Si existe `graphify-out/graph.json`, consulta primero el grafo con `graphify query` para orientarte en el código, la arquitectura y las relaciones entre archivos. Verifica en el código y la documentación vigentes los detalles que afecten tu tarea.
+
 ## Alcance actual
 
 - La base inicial es documental. Empieza a implementar cuando se solicite la fase de desarrollo.
@@ -12,6 +14,7 @@ Lee [README.md](README.md) y [CONTRIBUTING.md](CONTRIBUTING.md). Si existe `plan
 ## Contratos para el desarrollo
 
 - Un binario Rust, MCP por `stdio`. Reserva `stdout` para JSON-RPC y dirige los diagnósticos a `stderr`. Mantén `unsafe_code = "forbid"`.
+- Escribe en inglés los textos que guían al modelo por MCP, incluidos los prompts, las instrucciones del servidor, las descripciones de herramientas y la ayuda de todos sus argumentos, también en esquemas anidados. Conserva los identificadores públicos y respeta el idioma de los datos del usuario.
 - Usa los contratos de [arquitectura](docs/arquitectura.md), [gemelos](docs/archivos-gemelos.md) y [comandos](docs/comandos.md). No introduzcas una interfaz web, un catálogo global de conocimiento ni un comando que encadene etapas.
 - Los siete prompts son independientes y generalistas. No impongas estética, orientación, paleta, resolución, anatomía, técnica, ritmo ni nivel de detalle. Respeta la solicitud, el gemelo y el maestro enlazado, en ese orden. Los valores predeterminados solo cubren necesidades técnicas.
 - Analiza el estilo de una referencia únicamente por solicitud explícita. Respeta los rasgos y el alcance autorizados. Guardar una regla en el gemelo o en el maestro requiere que el usuario lo pida.

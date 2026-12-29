@@ -274,7 +274,7 @@ async fn catalog_and_inspection() {
     assert_eq!(info_json["tags"][0]["name"], "idle");
     assert_eq!(info_json["bounds"][0]["x"], 2);
 
-    // 3. view_sprite devuelve texto en español + imagen PNG codificada en base64
+    // 3. view_sprite devuelve un resumen en inglés y una imagen PNG en base64
     let view_res = client
         .call_tool(
             CallToolRequestParams::new("view_sprite").with_arguments(
@@ -297,7 +297,7 @@ async fn catalog_and_inspection() {
             .as_text()
             .unwrap()
             .text
-            .contains("mostrando frame(s) 1, 2")
+            .contains("Showing frames 1, 2")
     );
     let img = view_res.content[1].as_image().expect("bloque ImageContent");
     assert_eq!(img.mime_type, "image/png");

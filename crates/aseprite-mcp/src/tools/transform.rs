@@ -96,7 +96,7 @@ struct CropCanvas {
 impl AsepriteMcpServer {
     #[tool(
         name = "move_region",
-        description = "Traslada los píxeles de una región en una celda. Admite solapamiento.",
+        description = "Move the pixels in a region within a cel. The source and destination may overlap.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -112,7 +112,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "copy_region",
-        description = "Copia los píxeles visibles de la región al destino indicado.",
+        description = "Copy visible pixels from the region to the specified destination.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -128,7 +128,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "erase_region",
-        description = "Borra el rectángulo completo o un color dentro de él. Sin rectángulo exige color.",
+        description = "Erase the entire rectangle or a single color within it. If no rectangle is given, a color is required.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -144,7 +144,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "flip",
-        description = "Refleja dentro de la región o del lienzo. Usa horizontal o vertical.",
+        description = "Flip pixels within the region or canvas. Use horizontal or vertical.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -157,7 +157,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "rotate",
-        description = "Gira 90, 180 o 270 grados en sentido horario dentro de la región. Los cuartos de vuelta requieren un cuadrado.",
+        description = "Rotate the region 90, 180, or 270 degrees clockwise. Quarter turns require a square region.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -170,7 +170,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "resize_canvas",
-        description = "Escala el sprite completo a las nuevas dimensiones.",
+        description = "Scale the entire sprite to the new dimensions.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -186,7 +186,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "crop_canvas",
-        description = "Recorta todo el sprite dentro del lienzo.",
+        description = "Crop the sprite to a rectangle inside the canvas.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,

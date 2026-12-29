@@ -113,7 +113,7 @@ struct ApplyConvolution {
 impl AsepriteMcpServer {
     #[tool(
         name = "set_palette",
-        description = "Sustituye la paleta del sprite completo o convierte su modo. Para imagen indexada o conversión requiere confirm_global.",
+        description = "Replace the entire sprite palette or convert its color mode. Indexed sprites and mode conversion require confirm_global.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -129,7 +129,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "quantize_palette",
-        description = "snap aproxima colores de la celda a la paleta. extract regenera la paleta global con max_colors y confirm_global.",
+        description = "Use snap to map cel colors to the current palette. Use extract with max_colors and confirm_global to regenerate the global palette.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -145,7 +145,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "replace_color",
-        description = "Sustituye colores en el rango indicado. Conserva el alfa. end_frame 0 alcanza el final.",
+        description = "Replace colors in the specified frame range and preserve alpha. Set end_frame to 0 to include the final frame.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -161,7 +161,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "outline",
-        description = "Añade un contorno de un píxel en zonas transparentes sin salir de la región.",
+        description = "Add a one-pixel outline in transparent areas within the region.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -177,7 +177,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "dither",
-        description = "Tramado ordenado 4×4. gradient requiere dos extremos y horizontal. pattern requiere color_a, color_b y density entre 0 y 1.",
+        description = "Apply 4-by-4 ordered dithering. Use gradient with two endpoints and horizontal, or pattern with color_a, color_b, and a density from 0 to 1.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -190,7 +190,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "adjust_color",
-        description = "Ajuste local hsl, brightness o invert. Tono en grados de -180 a 180 y demás cambios de -100 a 100.",
+        description = "Apply a local hsl, brightness, or invert adjustment. Hue ranges from -180 to 180 degrees. Other adjustments range from -100 to 100.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -206,7 +206,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "apply_convolution",
-        description = "Filtro local 3×3. Usa blur-3x3, sharpen-3x3, edges-find o misc-emboss. Conserva el alfa.",
+        description = "Apply a local 3-by-3 filter and preserve alpha. Use blur-3x3, sharpen-3x3, edges-find, or misc-emboss.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,

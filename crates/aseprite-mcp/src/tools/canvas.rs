@@ -14,11 +14,11 @@ use std::path::Path;
 #[serde(deny_unknown_fields)]
 struct CreateCanvas {
     filename: String,
-    /// Ancho en píxeles.
+    /// Width in pixels.
     width: u16,
-    /// Alto en píxeles.
+    /// Height in pixels.
     height: u16,
-    /// rgba, grayscale o indexed.
+    /// `rgba`, `grayscale`, or `indexed`.
     color_mode: Option<String>,
     #[serde(default)]
     overwrite: bool,
@@ -37,7 +37,7 @@ struct CopySprite {
 impl AsepriteMcpServer {
     #[tool(
         name = "create_canvas",
-        description = "Crea un lienzo y su gemelo con respaldo previo. Solo sustituye el sprite con overwrite.",
+        description = "Create a canvas and its design sidecar with a backup of the prior state. Replacing an existing sprite requires overwrite.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -60,7 +60,7 @@ aseprite_batch::edit(Path::new(&p.filename),"create_canvas",Some(p.overwrite),"l
 
     #[tool(
         name = "copy_sprite",
-        description = "Copia los bytes del sprite y prepara un gemelo independiente. Respalda el destino y rechaza conflictos de diseño.",
+        description = "Copy the sprite byte for byte and prepare an independent design sidecar. Back up the destination and reject design conflicts.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,

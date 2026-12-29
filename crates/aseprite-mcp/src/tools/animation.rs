@@ -15,9 +15,9 @@ use std::collections::BTreeMap;
 #[serde(deny_unknown_fields)]
 struct AddFrames {
     filename: String,
-    /// Fotogramas que se añaden al final, de 1 a 512.
+    /// Number of frames to append, from 1 to 512.
     count: u16,
-    /// Duración en ms. Si se omite, se conserva la duración del último fotograma.
+    /// Duration in milliseconds. Defaults to the duration of the last frame.
     duration_ms: Option<u16>,
 }
 
@@ -25,9 +25,9 @@ struct AddFrames {
 #[serde(deny_unknown_fields)]
 struct DeleteFrames {
     filename: String,
-    /// Primer fotograma del rango inclusivo, en base 1.
+    /// First frame of the inclusive range, counted from 1.
     start_frame: u16,
-    /// Último fotograma. 0 indica el final, y omitirlo el primero.
+    /// Last frame. Use 0 for the final frame. If omitted, use the first frame of the range.
     end_frame: Option<u16>,
 }
 
@@ -35,11 +35,11 @@ struct DeleteFrames {
 #[serde(deny_unknown_fields)]
 struct FrameDuration {
     filename: String,
-    /// Duración de 1 a 65535 ms.
+    /// Duration from 1 to 65535 milliseconds.
     duration_ms: u16,
-    /// Primer fotograma. Si también se omite end_frame, se edita todo el sprite.
+    /// First frame. If both endpoints are omitted, edit all frames.
     start_frame: Option<u16>,
-    /// Último fotograma. 0 indica el final.
+    /// Last frame. Use 0 for the final frame.
     end_frame: Option<u16>,
 }
 
@@ -47,11 +47,11 @@ struct FrameDuration {
 #[serde(deny_unknown_fields)]
 struct DuplicateFrames {
     filename: String,
-    /// Primer fotograma del rango inclusivo, en base 1.
+    /// First frame of the inclusive range, counted from 1.
     start_frame: u16,
-    /// Último fotograma. 0 indica el final, y omitirlo el primero.
+    /// Last frame. Use 0 for the final frame. If omitted, use the first frame of the range.
     end_frame: Option<u16>,
-    /// Repeticiones del rango, de 1 a 32. Por defecto 1.
+    /// Number of copies of the frame range, from 1 to 32. Defaults to 1.
     times: Option<u8>,
 }
 
@@ -59,15 +59,15 @@ struct DuplicateFrames {
 #[serde(deny_unknown_fields)]
 struct CopyFrames {
     filename: String,
-    /// Fotograma de origen, en base 1.
+    /// Source frame, counted from 1.
     source_frame: u16,
-    /// Primer fotograma de destino. Si se omite, añade uno al final.
+    /// First destination frame. Omit to append one frame.
     target_frame: Option<u16>,
-    /// Último fotograma de destino. 0 indica el final.
+    /// Last destination frame. Use 0 for the final frame.
     end_frame: Option<u16>,
-    /// Capas o grupos que se copian. Una lista vacía selecciona todas las capas.
+    /// Layers or groups to copy. An empty list selects all layers.
     layers: Option<Vec<String>>,
-    /// Autoriza sustituir celdas ocupadas en fotogramas existentes.
+    /// Authorize replacing occupied cels in existing frames.
     overwrite: Option<bool>,
 }
 
@@ -76,13 +76,13 @@ struct CopyFrames {
 struct SetTag {
     filename: String,
     name: String,
-    /// Primer fotograma de la etiqueta, en base 1.
+    /// First frame of the tag, counted from 1.
     from_frame: Option<u16>,
-    /// Último fotograma. 0 indica el final, y omitirlo el primero.
+    /// Last frame. Use 0 for the final frame. If omitted, use the first frame of the tag.
     to_frame: Option<u16>,
-    /// forward, reverse, pingpong o pingpong_reverse. Por defecto forward.
+    /// `forward`, `reverse`, `pingpong`, or `pingpong_reverse`. Defaults to `forward`.
     direction: Option<String>,
-    /// Borra la etiqueta elegida.
+    /// Delete the selected tag.
     delete: Option<bool>,
 }
 
@@ -90,25 +90,25 @@ struct SetTag {
 #[serde(deny_unknown_fields)]
 struct PlaceCel {
     filename: String,
-    /// Capa editable, requerida en la colocación ordinaria.
+    /// Editable layer required when placing a cel directly.
     layer: Option<String>,
-    /// Fotograma de destino en base 1.
+    /// Destination frame, counted from 1.
     frame: u16,
-    /// Posición horizontal, junto con y.
+    /// Horizontal position. Supply with `y`.
     x: Option<i16>,
-    /// Posición vertical, junto con x.
+    /// Vertical position. Supply with `x`.
     y: Option<i16>,
-    /// Opacidad de la celda, de 0 a 255.
+    /// Cel opacity from 0 to 255.
     opacity: Option<u8>,
-    /// Crea la celda ordinaria si falta.
+    /// Create the cel if it is missing.
     create: Option<bool>,
-    /// Borra la celda ordinaria.
+    /// Clear the cel.
     clear: Option<bool>,
-    /// Origen para crear una celda ordinaria.
+    /// Source frame for creating a cel directly.
     source_frame: Option<u16>,
-    /// Giros locales en grados por nombre de hueso. Se aplican desde la referencia del gemelo.
+    /// Local rotation in degrees by bone name, applied from the design sidecar's reference frame.
     bone_rotations: Option<BTreeMap<String, f64>>,
-    /// Autoriza sustituir las piezas ocupadas de una pose.
+    /// Authorize replacing occupied cels when applying a pose.
     overwrite: Option<bool>,
 }
 
@@ -117,9 +117,9 @@ struct PlaceCel {
 struct OffsetCels {
     filename: String,
     layer: String,
-    /// Primer fotograma del rango inclusivo, en base 1.
+    /// First frame of the inclusive range, counted from 1.
     start_frame: u16,
-    /// Último fotograma. 0 indica el final, y omitirlo el primero.
+    /// Last frame. Use 0 for the final frame. If omitted, use the first frame of the range.
     end_frame: Option<u16>,
     dx: i32,
     dy: i32,
@@ -130,13 +130,13 @@ struct OffsetCels {
 struct TweenCels {
     filename: String,
     layer: String,
-    /// position, opacity o scale.
+    /// `position`, `opacity`, or `scale`.
     kind: String,
-    /// Primera clave, en base 1.
+    /// First keyframe, counted from 1.
     start_frame: u16,
-    /// Última clave. 0 indica el final.
+    /// Last keyframe. Use 0 for the final frame.
     end_frame: u16,
-    /// linear, ease_in, ease_out, ease_in_out o smoothstep. Por defecto smoothstep.
+    /// `linear`, `ease_in`, `ease_out`, `ease_in_out`, or `smoothstep`. Defaults to `smoothstep`.
     easing: Option<String>,
     start_x: Option<i16>,
     start_y: Option<i16>,
@@ -146,13 +146,13 @@ struct TweenCels {
     end_opacity: Option<u8>,
     start_scale: Option<f64>,
     end_scale: Option<f64>,
-    /// center o topleft. Por defecto center.
+    /// `center` or `topleft`. Defaults to `center`.
     anchor: Option<String>,
-    /// Crea las celdas intermedias que falten.
+    /// Create missing in-between cels.
     create: Option<bool>,
-    /// Origen para crear y escalar celdas. Por defecto, la primera clave.
+    /// Source frame for creating and scaling cels. Defaults to the first keyframe.
     source_frame: Option<u16>,
-    /// Autoriza modificar las celdas intermedias ocupadas.
+    /// Authorize modifying occupied in-between cels.
     overwrite: Option<bool>,
 }
 
@@ -161,19 +161,19 @@ struct TweenCels {
 struct OscillateCels {
     filename: String,
     layer: String,
-    /// Primer fotograma del rango inclusivo, en base 1.
+    /// First frame of the inclusive range, counted from 1.
     start_frame: u16,
-    /// Último fotograma. 0 indica el final.
+    /// Last frame. Use 0 for the final frame.
     end_frame: u16,
     amplitude_x: Option<i32>,
     amplitude_y: Option<i32>,
-    /// Vueltas durante el rango, de magnitud máxima 64. Por defecto 1.
+    /// Oscillation cycles over the range, with a maximum magnitude of 64. Defaults to 1.
     cycles: Option<f64>,
-    /// Fase inicial en grados. Por defecto 0.
+    /// Initial phase in degrees. Defaults to 0.
     phase_deg: Option<f64>,
-    /// Crea las celdas que falten.
+    /// Create missing cels.
     create: Option<bool>,
-    /// Origen para crear celdas. Por defecto, el primer fotograma del rango.
+    /// Source frame for creating cels. Defaults to the first frame of the range.
     source_frame: Option<u16>,
 }
 
@@ -181,7 +181,7 @@ struct OscillateCels {
 impl AsepriteMcpServer {
     #[tool(
         name = "add_frames",
-        description = "Añade fotogramas al final copiando el último. Puedes indicar la duración.",
+        description = "Append frames by copying the last frame. You can set their duration.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -197,7 +197,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "delete_frames",
-        description = "Borra un rango de fotogramas y conserva al menos uno. Protege la referencia de la estructura y los vínculos supervivientes.",
+        description = "Delete a range while retaining at least one frame. Protect the structure's reference frame and surviving cel links.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -213,7 +213,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "set_frame_duration",
-        description = "Cambia la duración de los fotogramas elegidos, en milisegundos.",
+        description = "Set the duration of the selected frames in milliseconds.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -229,7 +229,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "duplicate_frames",
-        description = "Añade al final copias de un rango de fotogramas con sus duraciones.",
+        description = "Append copies of a frame range, preserving the frame durations.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -245,7 +245,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "copy_frames",
-        description = "Copia las celdas de un fotograma al rango elegido o a uno nuevo. Exige overwrite si una celda de un fotograma existente está ocupada.",
+        description = "Copy cels from one frame to a selected range or a new frame. Replacing an occupied cel in an existing frame requires overwrite.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -261,7 +261,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "set_tag",
-        description = "Crea, actualiza o borra una etiqueta por nombre.",
+        description = "Create, update, or delete a tag by name.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -274,7 +274,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "place_cel",
-        description = "Edita una celda o aplica giros locales a una pose articulada desde la referencia del gemelo.",
+        description = "Edit a cel or apply local bone rotations to a pose from the design sidecar's reference frame.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -290,7 +290,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "offset_cels",
-        description = "Suma dx y dy a la posición de las celdas existentes del rango.",
+        description = "Add dx and dy to the positions of the existing cels in the range.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -306,7 +306,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "tween_cels",
-        description = "Interpola posición, opacidad o escala. Conserva las dos claves y sus duraciones.",
+        description = "Interpolate position, opacity, or scale between keyframes. Preserve both keyframes and their durations.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -322,7 +322,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "oscillate_cels",
-        description = "Suma una onda de desplazamiento a las celdas del rango.",
+        description = "Add an oscillating offset to the cels in the range.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,

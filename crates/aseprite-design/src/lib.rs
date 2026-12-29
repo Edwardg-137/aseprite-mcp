@@ -18,20 +18,20 @@ pub struct Fields {
     pub subject: Option<String>,
     pub proportions: Option<String>,
     pub animation: Option<String>,
-    /// Rasgos libres. Cada valor es texto, número o booleano.
+    /// Custom style traits. Each value is a string, number, or boolean.
     pub style: BTreeMap<String, Value>,
-    /// Colores por uso.
+    /// Colors keyed by their intended use.
     pub palette: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Changes {
-    /// Nombre local del maestro. Una cadena vacía elimina el vínculo.
+    /// Local filename of the master. An empty string removes the link.
     pub master: Option<String>,
     #[serde(flatten)]
     pub fields: Fields,
-    /// Decisión y motivo para añadir al historial.
+    /// Decision and rationale to append to the history.
     pub decision: Option<String>,
     pub reference: Option<String>,
     pub pending: Option<String>,

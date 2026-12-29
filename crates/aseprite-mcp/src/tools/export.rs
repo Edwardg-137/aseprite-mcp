@@ -32,26 +32,26 @@ const MAX_COLUMNS: u32 = 256;
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExportSpriteParams {
-    /// Ruta del archivo `.aseprite`.
+    /// Path to the .aseprite file.
     pub filename: String,
-    /// Ruta del PNG o del GIF de salida.
+    /// Destination path for the PNG or GIF.
     pub output: String,
-    /// `png` exporta un frame. `gif` exporta la animación. Si se omite, usa la extensión de salida o PNG.
+    /// `png` exports one frame. `gif` exports the animation. If omitted, use the destination extension or fall back to PNG.
     #[serde(default)]
     pub kind: Option<String>,
-    /// Frame en base 1. En un PNG, vacío significa el frame 1. En un GIF se ignora si hay una etiqueta.
+    /// 1-based frame. For PNG, defaults to frame 1. For GIF, ignored when a tag is selected.
     #[serde(default)]
     pub frame: Option<u32>,
-    /// Etiqueta cuyos frames se exportan. En un PNG escribe un archivo por frame.
+    /// Tag whose frames will be exported. PNG writes one file per tagged frame.
     #[serde(default)]
     pub tag: Option<String>,
-    /// Escala de vecino más cercano, de 1 a 8. Por defecto 1.
+    /// Nearest-neighbor scale from 1 to 8. Defaults to 1.
     #[serde(default)]
     pub scale: Option<u32>,
-    /// Color de fondo `#RGB` o `#RRGGBB`. Vacío: se conserva la transparencia.
+    /// Background color in `#RGB` or `#RRGGBB` format. Omit to preserve transparency.
     #[serde(default)]
     pub background: Option<String>,
-    /// Autoriza sustituir destinos existentes, con respaldo.
+    /// Authorize replacing existing destinations after backing them up.
     #[serde(default)]
     pub overwrite: Option<bool>,
 }
@@ -59,38 +59,38 @@ pub struct ExportSpriteParams {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExportSheetParams {
-    /// Ruta del archivo `.aseprite`.
+    /// Path to the .aseprite file.
     pub filename: String,
-    /// PNG de la hoja, o carpeta existente si `layout` es `layers`.
+    /// Destination PNG path, or an existing directory when `layout` is `layers`.
     pub output: String,
-    /// `horizontal`, `vertical`, `rows`, `columns`, `packed` o `layers`. Por defecto `horizontal`.
+    /// `horizontal`, `vertical`, `rows`, `columns`, `packed`, or `layers`. Defaults to `horizontal`.
     #[serde(default)]
     pub layout: Option<String>,
-    /// Fotograma en base 1. Vacío: todos para una hoja o el primero para capas.
+    /// 1-based frame. If omitted, use all frames for a sheet or the first frame for a layer export.
     #[serde(default)]
     pub frame: Option<u32>,
-    /// Limita la hoja a los frames de esta etiqueta.
+    /// Include only the frames in this tag.
     #[serde(default)]
     pub tag: Option<String>,
-    /// Escala de vecino más cercano, de 1 a 8. Por defecto 1.
+    /// Nearest-neighbor scale from 1 to 8. Defaults to 1.
     #[serde(default)]
     pub scale: Option<u32>,
-    /// Píxeles vacíos entre frames, de 0 a 32. Por defecto 0.
+    /// Blank pixels between frames, from 0 to 32. Defaults to 0.
     #[serde(default)]
     pub padding: Option<u32>,
-    /// Columnas de la rejilla en `rows`, `columns` y `packed`. Vacío: la raíz cuadrada del número de frames.
+    /// Grid columns for `rows`, `columns`, and `packed`. Defaults to the square root of the frame count.
     #[serde(default)]
     pub columns: Option<u32>,
-    /// Color de fondo `#RGB` o `#RRGGBB`.
+    /// Background color in `#RGB` or `#RRGGBB` format.
     #[serde(default)]
     pub background: Option<String>,
-    /// Ruta de un JSON con la posición de cada fotograma, en el mismo directorio que la hoja.
+    /// Path to a JSON file with each frame's position, in the same directory as the sheet.
     #[serde(default)]
     pub data: Option<String>,
-    /// Con `layers`, incluye también las capas ocultas.
+    /// Include hidden layers in `layers` mode.
     #[serde(default)]
     pub include_hidden: Option<bool>,
-    /// Autoriza sustituir destinos existentes, con respaldo.
+    /// Authorize replacing existing destinations after backing them up.
     #[serde(default)]
     pub overwrite: Option<bool>,
 }
@@ -98,25 +98,25 @@ pub struct ExportSheetParams {
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ImportLayerParams {
-    /// Ruta del archivo `.aseprite` a modificar.
+    /// Path to the .aseprite file to modify.
     pub filename: String,
-    /// Imagen PNG o GIF que se va a colocar.
+    /// PNG or GIF image to place.
     pub image: String,
-    /// Capa de destino. Si no existe, se crea.
+    /// Destination layer. It is created if missing.
     pub layer: String,
-    /// Frame en base 1. Vacío: el frame 1.
+    /// 1-based frame. Defaults to frame 1.
     #[serde(default)]
     pub frame: Option<u32>,
-    /// Columna de la esquina superior izquierda. Por defecto 0.
+    /// Column of the top-left corner. Defaults to 0.
     #[serde(default)]
     pub x: Option<i32>,
-    /// Fila de la esquina superior izquierda. Por defecto 0.
+    /// Row of the top-left corner. Defaults to 0.
     #[serde(default)]
     pub y: Option<i32>,
-    /// Autoriza sustituir las celdas ocupadas por la importación.
+    /// Authorize the import to replace occupied cels.
     #[serde(default)]
     pub overwrite: Option<bool>,
-    /// Autoriza añadir fotogramas al final si la importación los necesita.
+    /// Authorize appending frames if the import needs them.
     #[serde(default)]
     pub extend_frames: Option<bool>,
 }
@@ -125,7 +125,7 @@ pub struct ImportLayerParams {
 impl AsepriteMcpServer {
     #[tool(
         name = "export_sprite",
-        description = "Exporta PNG o GIF con escala entera y fondo opcional. Una etiqueta en PNG genera un archivo por fotograma. El GIF respeta el orden de reproducción de la etiqueta. Excluye la guía enlazada y requiere overwrite para sustituir destinos.",
+        description = "Export a PNG or GIF with integer scaling and an optional background. Exporting a tag to PNG writes one file per frame. GIFs follow the tag's playback order. The linked guide is excluded. Replacing an existing destination requires overwrite.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -141,7 +141,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "export_sheet",
-        description = "Crea una hoja de sprites PNG con JSON opcional de posiciones, o un PNG por capa. Excluye la guía enlazada y requiere overwrite para sustituir destinos.",
+        description = "Create a PNG sprite sheet with optional JSON frame positions, or one PNG per layer. The linked guide is excluded. Replacing an existing destination requires overwrite.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -157,7 +157,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "import_layer",
-        description = "Coloca un PNG o GIF en la capa y posición indicadas, preservando el modo de color y la paleta. Una capa nueva se crea si hace falta. Extender la línea de tiempo o sustituir celdas ocupadas requiere autorización explícita.",
+        description = "Place a PNG or GIF on the specified layer and position, preserving color mode and palette. The layer is created if needed. Extending the timeline or replacing occupied cels requires explicit authorization.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,

@@ -13,16 +13,16 @@ use std::path::Path;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RunLua {
-    /// Sprite existente que se abrirá en la copia temporal.
+    /// Existing sprite to open as a temporary copy.
     filename: String,
-    /// Lua de confianza, hasta 65 536 bytes. El servidor guarda el sprite activo al terminar.
+    /// Trusted Lua code, up to 65,536 bytes. The server saves the active sprite when the script finishes.
     script: String,
 }
 #[tool_router(router=control_router,vis="pub(crate)")]
 impl AsepriteMcpServer {
     #[tool(
         name = "run_lua_script",
-        description = "Ejecuta Lua de confianza sobre la copia de filename, disponible como spr y app.activeSprite. Puede acceder al sistema. Solo se respaldan el sprite y el gemelo gestionados. No uses rutas originales. ERROR: cancela la publicación.",
+        description = "Run trusted Lua on a copy of filename, available as spr and app.activeSprite. Lua has system access. Backups cover the managed sprite and its sidecar only. Keep original file paths out of the script. A line starting with ERROR: cancels publication.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,

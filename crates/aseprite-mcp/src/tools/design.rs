@@ -16,9 +16,9 @@ use std::path::Path;
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ReadDesign {
-    /// Archivo .aseprite, .ase, .design.md o `master-<nombre>.design.md`.
+    /// Path to an .aseprite, .ase, .design.md, or `master-<name>.design.md` file.
     filename: String,
-    /// Excepciones de la solicitud actual. Solo se aplican a esta lectura.
+    /// Overrides from the current request. They apply only to this read.
     #[serde(default)]
     request: Fields,
 }
@@ -26,27 +26,27 @@ struct ReadDesign {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct UpdateDesign {
-    /// Sprite o documento elegido. Para modificar el maestro indica su ruta directamente.
+    /// Selected sprite or document. To edit a master, specify its path directly.
     filename: String,
-    /// Solo campos que el usuario ha pedido guardar.
+    /// Only the fields the user asked to save.
     changes: Changes,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ListSnapshots {
-    /// Sprite, gemelo, maestro o history_filename de una salida.
+    /// Sprite, design sidecar, master, or `history_filename` for a derived output.
     filename: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RevertSnapshot {
-    /// Sprite, gemelo, maestro o history_filename de una salida.
+    /// Sprite, design sidecar, master, or `history_filename` for a derived output.
     filename: String,
-    /// Identificador del estado previo devuelto por list_snapshots.
+    /// Identifier of the prior state returned by `list_snapshots`.
     snapshot_id: String,
-    /// Usa true solo tras autorización explícita de retirar los archivos indicados.
+    /// Use `true` only after explicit authorization to remove the specified files.
     #[serde(default)]
     confirm_removal: bool,
 }
@@ -65,7 +65,7 @@ pub(super) async fn run(
 impl AsepriteMcpServer {
     #[tool(
         name = "read_design",
-        description = "Consulta el gemelo o maestro y los datos medidos. Resuelve cada campo por solicitud, gemelo y maestro, con procedencia. Los rasgos omitidos quedan abiertos. No crea archivos ni analiza referencias.",
+        description = "Read the design sidecar or master and measured sprite data. Resolve fields from the current request, sidecar, and linked master in that order, and report each field's source. Leave unspecified traits open. This read does not create files or analyze references.",
         annotations(
             read_only_hint = true,
             idempotent_hint = true,
@@ -80,7 +80,7 @@ impl AsepriteMcpServer {
     }
     #[tool(
         name = "update_design",
-        description = "Crea o actualiza solo los campos de diseño solicitados. Conserva el texto manual, respalda el estado anterior y devuelve snapshot_id. Solo modifica el maestro si es el destino explícito.",
+        description = "Create or update only the requested design fields. Preserve manual text, back up the prior state, and return snapshot_id. To edit a master, explicitly select it as the destination.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -95,7 +95,7 @@ impl AsepriteMcpServer {
     }
     #[tool(
         name = "list_snapshots",
-        description = "Lista las versiones previas verificadas de un trabajo, de la más reciente a la más antigua. Informa de cambios externos y operaciones pendientes sin escribir.",
+        description = "List verified prior versions of a work, newest first. Report external changes and pending operations without writing files.",
         annotations(
             read_only_hint = true,
             idempotent_hint = true,
@@ -110,7 +110,7 @@ impl AsepriteMcpServer {
     }
     #[tool(
         name = "revert_snapshot",
-        description = "Restaura el estado previo de la pareja o del maestro y crea una copia para deshacer la restauración. Se detiene ante cambios manuales. Si retiraría archivos, solicita autorización antes de confirmar.",
+        description = "Restore a previous sprite and sidecar or master, and save a backup of the current state so the restoration can be undone. Stop on manual changes. Ask for authorization before confirming any file removal.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,

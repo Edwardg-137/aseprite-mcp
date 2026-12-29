@@ -195,7 +195,7 @@ struct DrawText {
 impl AsepriteMcpServer {
     #[tool(
         name = "draw_pixels",
-        description = "Coloca píxeles con color hexadecimal individual.",
+        description = "Place pixels with individually specified hexadecimal colors.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -211,7 +211,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "draw_rows",
-        description = "Estampa filas con leyenda de colores por símbolo. El punto y el espacio sin color dejan intacto el fondo.",
+        description = "Stamp rows using a symbol-to-color legend. Unmapped dots and spaces leave the underlying pixels untouched.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -227,7 +227,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "draw_line",
-        description = "Traza una línea con grosor de 1 a 32 píxeles.",
+        description = "Draw a line with a thickness of 1 to 32 pixels.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -243,7 +243,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "draw_path",
-        description = "Une puntos consecutivos con grosor de 1 a 32 píxeles.",
+        description = "Connect consecutive points with a thickness of 1 to 32 pixels.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -259,7 +259,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "draw_rect",
-        description = "Traza un rectángulo, relleno si fill es true.",
+        description = "Draw a rectangle. Set fill to true to fill its interior.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -275,7 +275,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "draw_ellipse",
-        description = "Dibuja una elipse por centro y radios.",
+        description = "Draw an ellipse using its center and radii.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -291,7 +291,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "draw_polygon",
-        description = "Cierra tres o más vértices. fill incluye el interior.",
+        description = "Draw a closed polygon with at least three vertices. Set fill to fill its interior.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -307,7 +307,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "fill_area",
-        description = "Rellena el área contigua del mismo color dentro de region.",
+        description = "Fill the connected area of the same color within region.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -323,7 +323,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "draw_gradient",
-        description = "Interpola RGBA en línea horizontal o vertical.",
+        description = "Interpolate RGBA colors horizontally or vertically.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -339,7 +339,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "draw_iso_box",
-        description = "Proyecta una caja 2:1 desde la esquina trasera de su base. z es elevación, w y d son pasos y h es altura.",
+        description = "Project a 2:1 isometric box from the rear corner of its base. Use z for elevation, w and d for the base dimensions in steps, and h for height.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -355,7 +355,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "draw_text",
-        description = "Dibuja ASCII imprimible con la fuente interna 5×7. Ancla topleft, center o borde indicado.",
+        description = "Draw printable ASCII with the built-in 5-by-7 font. Set the anchor to topleft, center, or the desired edge.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,

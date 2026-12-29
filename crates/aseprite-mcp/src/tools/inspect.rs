@@ -17,193 +17,191 @@ use serde::Deserialize;
 use crate::AsepriteMcpServer;
 use crate::tools::{export::ensure_extension, read_sprite, tool_error, tool_json};
 
-// Esquemas de entrada (JSON Schema en español)
-
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ViewSpriteParams {
-    /// Ruta del archivo `.aseprite` a visualizar.
+    /// Path to the .aseprite file to display.
     pub filename: String,
 
-    /// Frames a mostrar en base 1: `"3"`, `"1-4"` o `"1,3,6-8"` (máximo 16; vacío muestra hasta los primeros 16).
+    /// 1-based frames to display, such as `"3"`, `"1-4"`, or `"1,3,6-8"`. Up to 16 frames. Defaults to the first 16 or fewer.
     #[serde(default)]
     pub frames: Option<String>,
 
-    /// Mostrar únicamente esta capa o grupo (por nombre exacto o ruta `"grupo/capa"`, incluso si está oculta).
+    /// Display only this layer or group by exact name or path such as `"group/layer"`. It can be hidden.
     #[serde(default)]
     pub layer: Option<String>,
 
-    /// Subregión `"x,y,ancho,alto"` en píxeles globales del sprite para hacer zoom conservando las reglas globales.
+    /// Subregion in `"x,y,width,height"` format in sprite coordinates. Rulers retain their original coordinates when zoomed.
     #[serde(default)]
     pub region: Option<String>,
 
-    /// Factor de zoom entero `1..=64` (`0` o vacío elige automáticamente la mayor escala nítida con un objetivo de 1568 px).
+    /// Integer zoom factor from 1 to 64. Use 0 or omit to select the largest crisp scale targeting 1568 pixels.
     #[serde(default)]
     pub scale: Option<u32>,
 
-    /// Dibujar cuadrícula de píxeles con líneas reforzadas cada 8 px cuando la escala es 4x o superior (por defecto `true`).
+    /// Draw a pixel grid with stronger lines every 8 pixels at 4x scale or above. Defaults to `true`.
     #[serde(default)]
     pub grid: Option<bool>,
 
-    /// Dibujar reglas numeradas de coordenadas `x` (arriba) e `y` (izquierda) (por defecto `true`).
+    /// Draw numbered coordinate rulers for `x` at the top and `y` on the left. Defaults to `true`.
     #[serde(default)]
     pub rulers: Option<bool>,
 
-    /// Cantidad de frames previos a superponer como fantasmas traslúcidos (*onion-skin*, por defecto `0`).
+    /// Number of previous frames to overlay as translucent onion skins. Defaults to 0.
     #[serde(default)]
     pub onion_before: Option<usize>,
 
-    /// Cantidad de frames siguientes a superponer como fantasmas traslúcidos (*onion-skin*, por defecto `0`).
+    /// Number of subsequent frames to overlay as translucent onion skins. Defaults to 0.
     #[serde(default)]
     pub onion_after: Option<usize>,
 
-    /// Opacidad `0..=255` de los fantasmas *onion-skin* cuando `onion_before` u `onion_after` > 0 (por defecto `100`).
+    /// Onion-skin opacity from 0 to 255 when `onion_before` or `onion_after` is positive. Defaults to 100.
     #[serde(default)]
     pub onion_opacity: Option<u8>,
 
-    /// Ruta PNG opcional para guardar la misma vista que recibe el cliente.
+    /// Optional PNG path for saving the same view sent to the client.
     #[serde(default)]
     pub output_filename: Option<String>,
 
-    /// Autoriza sustituir la vista que ya existe en el destino, con respaldo.
+    /// Authorize replacing an existing destination after backing it up.
     #[serde(default)]
     pub overwrite: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct ReadPixelsParams {
-    /// Ruta del archivo `.aseprite` a leer.
+    /// Path to the .aseprite file to read.
     pub filename: String,
 
-    /// Índice del frame a leer en base 1 (por defecto `1`).
+    /// 1-based frame index. Defaults to 1.
     #[serde(default)]
     pub frame: Option<usize>,
 
-    /// Capa o grupo a leer (vacío lee la composición visible de todas las capas).
+    /// Layer or group to read. Omit to read the visible composite of all layers.
     #[serde(default)]
     pub layer: Option<String>,
 
-    /// Región `"x,y,ancho,alto"` o coordenada puntual `"x,y"` en píxeles globales (vacío lee todo el lienzo).
+    /// Region in `"x,y,width,height"` format or point in `"x,y"` format, in sprite coordinates. Omit to read the entire canvas.
     #[serde(default)]
     pub region: Option<String>,
 
-    /// Formato de salida: `"rows"` (por defecto: filas de caracteres + leyenda hexadecimal compatible con `draw_rows`) o `"rgba"` (lista detallada de píxeles).
+    /// Use `"rows"` for a character grid and hexadecimal legend compatible with `draw_rows`, or `"rgba"` for a detailed pixel list. Defaults to `"rows"`.
     #[serde(default)]
     pub format: Option<String>,
 
-    /// Si es `true` junto con `layer`, lee los píxeles crudos del *cel* sin aplicar opacidad ni modo de mezcla de capa (por defecto `false`).
+    /// When `true` and `layer` is supplied, read raw cel pixels without applying layer opacity or blending. Defaults to `false`.
     #[serde(default)]
     pub raw_cel: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct GetSpriteInfoParams {
-    /// Ruta del archivo `.aseprite` a inspeccionar.
+    /// Path to the .aseprite file to inspect.
     pub filename: String,
 
-    /// Si es `true`, calcula también la caja delimitadora (*bounding box*) de los píxeles dibujados por frame (por defecto `false`).
+    /// Include the bounding box of drawn pixels per frame when `true`. Defaults to `false`.
     #[serde(default)]
     pub include_bounds: Option<bool>,
 
-    /// Selección de frames en base 1 para `include_bounds=true` (`"3"`, `"1-4"`, `"1,3,6-8"`; vacío mide todos).
+    /// 1-based frame selection for `include_bounds=true`, such as `"3"`, `"1-4"`, or `"1,3,6-8"`. Omit to measure all frames.
     #[serde(default)]
     pub frames: Option<String>,
 
-    /// Capa o grupo opcional a medir cuando `include_bounds=true` (vacío mide todas las capas visibles).
+    /// Optional layer or group to measure when `include_bounds=true`. Omit to measure all visible layers.
     #[serde(default)]
     pub layer: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct ColorStatsParams {
-    /// Ruta del archivo `.aseprite` a analizar.
+    /// Path to the .aseprite file to analyze.
     pub filename: String,
 
-    /// Frame o selección de frames en base 1 a analizar (por defecto `"1"`; usa `"1-4"` para varios frames).
+    /// 1-based frame or frame selection, such as `"1-4"` for multiple frames. Defaults to `"1"`.
     #[serde(default)]
     pub frames: Option<String>,
 
-    /// Capa o grupo opcional a analizar de forma aislada (vacío analiza la composición visible).
+    /// Optional layer or group to analyze in isolation. Omit to analyze the visible composite.
     #[serde(default)]
     pub layer: Option<String>,
 
-    /// Cantidad máxima de colores más utilizados a incluir en el listado (por defecto `16`).
+    /// Maximum number of most-used colors to list. Defaults to 16.
     #[serde(default)]
     pub top: Option<usize>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct LintSpriteParams {
-    /// Ruta del archivo `.aseprite` a revisar.
+    /// Path to the .aseprite file to review.
     pub filename: String,
 
-    /// Índice del frame a revisar en base 1 (por defecto `1`).
+    /// 1-based frame index. Defaults to 1.
     #[serde(default)]
     pub frame: Option<usize>,
 
-    /// Capa o grupo opcional a revisar de forma aislada (recomendado cuando el objeto tiene su propia capa sobre un fondo).
+    /// Optional layer or group to review in isolation. Useful when the subject is on its own layer above a background.
     #[serde(default)]
     pub layer: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct CompareFramesParams {
-    /// Ruta del archivo `.aseprite` cuyos frames se van a comparar.
+    /// Path to the .aseprite file containing the frames to compare.
     pub filename: String,
 
-    /// Primer frame a comparar (base 1).
+    /// First frame to compare, counted from 1.
     pub frame_a: usize,
 
-    /// Segundo frame a comparar (base 1).
+    /// Second frame to compare, counted from 1.
     pub frame_b: usize,
 
-    /// Comparar únicamente esta capa o grupo (vacío compara todas las capas visibles).
+    /// Compare only this layer or group. Omit to compare all visible layers in the composite.
     #[serde(default)]
     pub layer: Option<String>,
 
-    /// Comparar únicamente la subregión `"x,y,ancho,alto"` en píxeles globales (vacío compara todo el lienzo).
+    /// Compare only the subregion in `"x,y,width,height"` format, in sprite coordinates. Omit to compare the entire canvas.
     #[serde(default)]
     pub region: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub struct AuditAnimationParams {
-    /// Ruta del archivo `.aseprite` cuya animación o escena se va a auditar.
+    /// Path to the .aseprite file containing the animation or scene to audit.
     pub filename: String,
 
-    /// Frame inicial del rango a auditar en base 1 (por defecto `1`).
+    /// 1-based start of the frame range. Defaults to 1.
     #[serde(default)]
     pub start_frame: Option<usize>,
 
-    /// Frame final del rango a auditar en base 1 (vacío audita hasta el último frame).
+    /// 1-based end of the frame range. Omit to audit through the final frame.
     #[serde(default)]
     pub end_frame: Option<usize>,
 
-    /// Lista opcional de capas obligatorias para validar su existencia y que posean *cels* en todo el rango.
+    /// Optional list of required layers to check for existence and for cels in each frame of the range.
     #[serde(default)]
     pub required_layers: Option<Vec<String>>,
 
-    /// Subconjunto opcional de capas a auditar (vacío audita todas las capas de imagen/tilemap).
+    /// Optional subset of layers to audit. Omit to audit all image and tilemap layers.
     #[serde(default)]
     pub layer_names: Option<Vec<String>>,
 
-    /// Pares de capas `"capaA,capaB"` o `"capaA:capaB"` donde detectar solapamientos reales de píxeles opacos.
+    /// Layer pairs in `"layerA,layerB"` or `"layerA:layerB"` format for detecting overlap of opaque pixels.
     #[serde(default)]
     pub overlap_pairs: Option<Vec<String>>,
 
-    /// Reglas `"capa:1-8,17-24"` para detectar *cels* dibujados fuera de los frames permitidos.
+    /// Rules in `"layer:1-8,17-24"` format for detecting cels outside the permitted frames.
     #[serde(default)]
     pub layer_frame_ranges: Option<Vec<String>>,
 
-    /// Ignorar en las pruebas de solapamiento los *cels* que cubren el lienzo completo como fondos (por defecto `true`).
+    /// Ignore cels covering the entire canvas when checking overlaps. Defaults to `true`.
     #[serde(default)]
     pub ignore_full_canvas_overlaps: Option<bool>,
 
-    /// Incluir en el JSON la lista detallada de *cels* activos por frame (por defecto `false`).
+    /// Include a detailed list of active cels per frame in the JSON. Defaults to `false`.
     #[serde(default)]
     pub report_cels: Option<bool>,
 
-    /// Incluir cajas delimitadoras (*bounding boxes*) en solapamientos y *cels* (por defecto `false`).
+    /// Include bounding boxes for overlaps and cels. Defaults to `false`.
     #[serde(default)]
     pub report_bounds: Option<bool>,
 }
@@ -214,7 +212,7 @@ pub struct AuditAnimationParams {
 impl AsepriteMcpServer {
     #[tool(
         name = "view_sprite",
-        description = "Devuelve una hoja de contacto PNG con fondo checkerboard, cuadrícula, reglas de coordenadas y modo onion-skin opcional. Guarda la misma vista si indicas output_filename y requiere overwrite para sustituir el destino.",
+        description = "Return a PNG contact sheet with a checkerboard background, grid, coordinate rulers, and optional onion skinning. To save the same view, pass output_filename. Replacing an existing file requires overwrite.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -271,15 +269,15 @@ impl AsepriteMcpServer {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(|l| format!(" de la capa '{l}'"))
+            .map(|l| format!(" from layer '{l}'"))
             .unwrap_or_default();
         let region_info = output
             .cropped_region
-            .map(|(rx, ry, rw, rh)| format!(", región {rx},{ry} {rw}x{rh}"))
+            .map(|(rx, ry, rw, rh)| format!(", region {rx},{ry} {rw}x{rh}"))
             .unwrap_or_default();
         let onion_info = if opts.onion_before > 0 || opts.onion_after > 0 {
             format!(
-                ", onion-skin (-{}/+{} fantasmas al {}/255)",
+                ", onion skins (-{}/+{} frames at {}/255 opacity)",
                 opts.onion_before, opts.onion_after, opts.onion_opacity
             )
         } else {
@@ -287,13 +285,13 @@ impl AsepriteMcpServer {
         };
 
         let mut summary = format!(
-            "{basename}: {}x{}, {} frame(s); mostrando frame(s) {shown}{layer_info}{region_info}{onion_info} a escala {}x. Las reglas indican coordenadas globales del sprite (x arriba, y a la izquierda).",
+            "{basename} ({}x{}, {} total frames). Showing frames {shown}{layer_info}{region_info}{onion_info} at {}x scale. The rulers show sprite coordinates (x at the top and y on the left).",
             output.sprite_width, output.sprite_height, output.total_frames, output.scale
         );
 
         if output.sheet_width.max(output.sheet_height) > MAX_SHEET_PX {
             summary.push_str(&format!(
-                " Nota: la hoja mide {}x{} px y el cliente podría reescalarla; pide menos frames si necesitas nitidez píxel a píxel.",
+                " The sheet is {}x{} px and the client may rescale it. Request fewer frames if you need a pixel-sharp view.",
                 output.sheet_width, output.sheet_height
             ));
         }
@@ -328,7 +326,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "read_pixels",
-        description = "Lee píxeles de un frame .aseprite (composición visible, capa/grupo aislado o cel crudo) sobre todo el lienzo, una región 'x,y,ancho,alto' o un punto 'x,y'. Soporta formato compacto 'rows' (matriz de caracteres + leyenda hexadecimal compatible con draw_rows) y formato detallado 'rgba'.",
+        description = "Read pixels from a sprite frame using the visible composite, an isolated layer or group, or raw cel pixels. Read the full canvas, a region in x,y,width,height format, or one point in x,y format. Use rows for a compact character grid and hexadecimal legend compatible with draw_rows, or rgba for detailed pixel values.",
         annotations(read_only_hint = true, idempotent_hint = true)
     )]
     async fn read_pixels(
@@ -376,7 +374,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "get_sprite_info",
-        description = "Devuelve en JSON los metadatos completos de un archivo .aseprite (dimensiones, modo de color, duraciones de frames en ms, árbol de capas y grupos con permisos de edición, opacidad, visibilidad y modo de mezcla, etiquetas de animación, slices, tilesets y, opcionalmente, bounding boxes de píxeles dibujados por frame).",
+        description = "Return .aseprite metadata as JSON, including dimensions, color mode, frame durations in milliseconds, layer and group hierarchy with editing permissions, opacity, visibility, blend modes, tags, slices, and tilesets. You can also request bounds of drawn pixels per frame.",
         annotations(read_only_hint = true, idempotent_hint = true)
     )]
     async fn get_sprite_info(
@@ -398,7 +396,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "color_stats",
-        description = "Analiza la paleta efectiva utilizada en uno o varios frames: total de colores únicos, píxeles opacos/transparentes, histograma de colores principales y detección de pares de colores casi duplicados.",
+        description = "Analyze the palette used across one or more frames. Return unique color counts, opaque and transparent pixel counts, a histogram of common colors, and pairs of nearly identical colors.",
         annotations(read_only_hint = true, idempotent_hint = true)
     )]
     async fn color_stats(
@@ -420,7 +418,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "lint_sprite",
-        description = "Localiza patrones de píxeles para contrastarlos con la intención del trabajo: islas desconectadas de la figura principal (detached), píxeles solitarios aislados (lone_pixels) y píxeles huérfanos cuyo color no coincide con ninguno de sus 8 vecinos (orphan_pixels).",
+        description = "Find pixel patterns to review against the brief. Report disconnected islands (detached), isolated pixels (lone_pixels), and pixels whose color matches none of their eight neighbors (orphan_pixels).",
         annotations(read_only_hint = true, idempotent_hint = true)
     )]
     async fn lint_sprite(
@@ -441,7 +439,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "compare_frames",
-        description = "Compara dos frames píxel a píxel (opcionalmente acotando a una capa/grupo o subregión) y reporta cantidad de píxeles modificados, porcentaje de cambio y bounding box exacta del área que cambió.",
+        description = "Compare two frames pixel by pixel, optionally within a layer, group, or region. Report the number and percentage of changed pixels and the exact bounds of the changes.",
         annotations(read_only_hint = true, idempotent_hint = true)
     )]
     async fn compare_frames(
@@ -474,7 +472,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "audit_animation",
-        description = "Audita la consistencia de una animación o escena a lo largo de un rango de frames: verifica capas obligatorias y cels faltantes, detecta actividad fuera de los rangos de frames permitidos por capa y calcula solapamientos reales de píxeles entre pares de capas. Con report_cels incluye el origen de los vínculos.",
+        description = "Audit an animation or scene over a frame range. Check required layers and missing cels, detect activity outside allowed frame ranges per layer, and measure pixel overlaps between layer pairs. Set report_cels to include the source frame of each link.",
         annotations(read_only_hint = true, idempotent_hint = true)
     )]
     async fn audit_animation(

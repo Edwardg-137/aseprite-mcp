@@ -12,18 +12,18 @@ use serde::Deserialize;
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct FileParams {
-    /// Ruta del archivo `.aseprite`.
+    /// Path to the .aseprite file.
     pub filename: String,
 }
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct ColorRampParams {
-    /// Color alrededor del cual se construye la rampa.
+    /// Base color for the ramp.
     pub base_color: String,
-    /// Cantidad de colores, de 2 a 16. El paso central de una rampa impar es el color base.
+    /// Number of colors, from 2 to 16. The middle step of an odd-length ramp is the base color.
     pub steps: u32,
-    /// Giro de tono de un extremo al otro, en grados. Usa 0 para mantener el tono.
+    /// Hue shift in degrees across the entire ramp. Use 0 to keep the hue unchanged.
     pub hue_shift_degrees: f64,
-    /// Amplitud de luminosidad, de 0 a 1.
+    /// Lightness range from 0 to 1.
     pub lightness_range: f64,
 }
 
@@ -31,7 +31,7 @@ pub struct ColorRampParams {
 impl AsepriteMcpServer {
     #[tool(
         name = "get_palette",
-        description = "Lee la paleta del archivo .aseprite en memoria, sin abrir Aseprite. Devuelve el modo de color y los colores en hexadecimal.",
+        description = "Read the .aseprite file's palette in memory without launching Aseprite. Return the color mode and hexadecimal colors.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -60,7 +60,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "generate_color_ramp",
-        description = "Calcula una rampa de sombreado, de oscuro a claro, con desplazamiento de tono. No modifica ningún archivo. En una rampa de pasos impares, el color central es el color base.",
+        description = "Calculate a dark-to-light shading ramp with a hue shift. The center of an odd-length ramp is the base color. The operation leaves files untouched.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,

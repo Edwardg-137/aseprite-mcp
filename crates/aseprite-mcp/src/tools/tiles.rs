@@ -12,17 +12,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct GetTilemapParams {
-    /// Ruta del archivo `.aseprite`.
+    /// Path to the .aseprite file.
     pub filename: String,
-    /// Capa de tilemap.
+    /// Tilemap layer.
     pub layer: String,
-    /// Frame en base 1. Vacío: el frame 1. Hace falta para leer una celda.
+    /// 1-based frame. Defaults to frame 1. Used when reading a grid cell.
     #[serde(default)]
     pub frame: Option<u32>,
-    /// Columna de la rejilla. Tiene que ir con `row`.
+    /// Grid column. Supply it with `row`.
     #[serde(default)]
     pub col: Option<i32>,
-    /// Fila de la rejilla. Tiene que ir con `col`.
+    /// Grid row. Supply it with `col`.
     #[serde(default)]
     pub row: Option<i32>,
 }
@@ -31,11 +31,11 @@ pub struct GetTilemapParams {
 #[serde(deny_unknown_fields)]
 struct CreateTilemap {
     filename: String,
-    /// Nombre de la capa nueva en la raíz.
+    /// Name of the new layer at the root.
     layer: String,
-    /// Ancho del mosaico en píxeles, de 1 a 1024.
+    /// Tile width in pixels, from 1 to 1024.
     tile_width: u16,
-    /// Alto del mosaico en píxeles, de 1 a 1024.
+    /// Tile height in pixels, from 1 to 1024.
     tile_height: u16,
 }
 
@@ -44,7 +44,7 @@ struct CreateTilemap {
 struct TilePixel {
     x: u16,
     y: u16,
-    /// Color #RGB, #RRGGBB o #RRGGBBAA.
+    /// Color in `#RGB`, `#RRGGBB`, or `#RRGGBBAA` format.
     color: String,
 }
 
@@ -53,7 +53,7 @@ struct TilePixel {
 struct TilePlacement {
     col: i32,
     row: i32,
-    /// Índice del mosaico. El 0 vacía esta posición.
+    /// Tile index. Use 0 to clear this grid cell.
     tile_index: u32,
 }
 
@@ -62,17 +62,17 @@ struct TilePlacement {
 struct EditTiles {
     filename: String,
     layer: String,
-    /// Usa paint para pintar el mosaico o place para colocar índices en el mapa.
+    /// Use `paint` to paint a tile or `place` to place indices on the map.
     kind: String,
-    /// Fotograma en base 1. Por defecto es 1.
+    /// 1-based frame. Defaults to 1.
     frame: Option<u16>,
-    /// Último fotograma autorizado para paint, inclusive.
+    /// Last authorized frame for `paint`, inclusive.
     end_frame: Option<u16>,
-    /// Para paint. Usa un índice existente o el siguiente libre.
+    /// For `paint`, use an existing index or the next available index.
     tile_index: Option<u32>,
-    /// Para paint. Píxeles locales al mosaico.
+    /// For `paint`, pixel coordinates are local to the tile.
     pixels: Option<Vec<TilePixel>>,
-    /// Para place. Las coordenadas de rejilla empiezan en 0.
+    /// For `place`, grid coordinates are zero-based.
     tiles: Option<Vec<TilePlacement>>,
 }
 
@@ -81,21 +81,21 @@ struct EditTiles {
 struct SetSlice {
     filename: String,
     name: String,
-    /// Borra el slice completo. Omite el rectángulo, el centro y el pivote.
+    /// Delete the entire slice. Omit bounds, center, and pivot.
     delete: Option<bool>,
     x: Option<i32>,
     y: Option<i32>,
     width: Option<u32>,
     height: Option<u32>,
-    /// Borde izquierdo del centro 9-patch relativo al slice.
+    /// Left edge of the 9-patch center relative to the slice.
     center_x: Option<i32>,
-    /// Borde superior del centro 9-patch relativo al slice.
+    /// Top edge of the 9-patch center relative to the slice.
     center_y: Option<i32>,
     center_width: Option<u32>,
     center_height: Option<u32>,
-    /// Pivote horizontal relativo al slice.
+    /// Horizontal pivot position relative to the slice.
     pivot_x: Option<i32>,
-    /// Pivote vertical relativo al slice.
+    /// Vertical pivot position relative to the slice.
     pivot_y: Option<i32>,
 }
 
@@ -103,7 +103,7 @@ struct SetSlice {
 impl AsepriteMcpServer {
     #[tool(
         name = "create_tilemap",
-        description = "Crea una capa de mapa y su tileset independiente en la raíz. Ajusta la rejilla del sprite al tamaño indicado y reserva el índice 0 como mosaico vacío.",
+        description = "Create a root tilemap layer with its own tileset. Set the sprite grid to the specified tile size and reserve index 0 for an empty tile.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -119,7 +119,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "edit_tiles",
-        description = "Coloca índices en la rejilla de un fotograma o pinta un mosaico del tileset. Para pintar, autoriza los fotogramas afectados con frame y end_frame. Informa si otra capa o fotograma usa ese mosaico.",
+        description = "Place tile indices on a frame's grid or paint a tile in the tileset. For painting, use frame and end_frame to authorize affected frames. The tool reports use of the same tile on another layer or frame.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -135,7 +135,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "set_slice",
-        description = "Crea o actualiza la clave de un slice en el fotograma 1. Acepta los límites, el centro 9-patch y el pivote. Con delete elimina el slice completo.",
+        description = "Create or update the slice key on frame 1. Accepts bounds, a 9-patch center, and a pivot. Set delete to remove the entire slice.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -151,7 +151,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "get_tilemap",
-        description = "Lee en memoria el tamaño del tile, cuántos tiles reales hay y las columnas y filas del mapa. Si indicas col y row, también devuelve el índice de esa celda y si está volteada. No abre Aseprite.",
+        description = "Read the tile size, tile count, and map columns and rows in memory. Pass col and row together to get the tile index and flip flags for a grid cell. Aseprite is not required.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -176,7 +176,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "list_slices",
-        description = "Lista los slices del archivo en memoria, con sus límites, el centro 9-patch y el pivote de cada clave de frame. No abre Aseprite.",
+        description = "List slices and the bounds, 9-patch center, and pivot of each frame key in memory. Aseprite is not required.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,

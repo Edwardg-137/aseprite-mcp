@@ -80,7 +80,7 @@ struct MergeLayers {
 impl AsepriteMcpServer {
     #[tool(
         name = "add_layer",
-        description = "Crea una capa de imagen editable en la raíz o en group.",
+        description = "Create an editable image layer at the root or in group.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -96,7 +96,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "add_group",
-        description = "Crea un grupo en la raíz o en parent_group.",
+        description = "Create a group at the root or in parent_group.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -112,7 +112,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "delete_layer",
-        description = "Elimina la capa o el grupo indicado y su contenido.",
+        description = "Delete the specified layer or group and its contents.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -128,7 +128,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "rename_layer",
-        description = "Renombra una capa o grupo. Conserva las referencias del diseño o cancela.",
+        description = "Rename a layer or group. Cancel the operation if its design references cannot be preserved.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -144,7 +144,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "duplicate_layer",
-        description = "Duplica una capa de imagen en su grupo o en group.",
+        description = "Duplicate an image layer in its current group or in group.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -160,7 +160,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "reorder_layer",
-        description = "Mueve dentro del mismo padre. La posición 1 es el fondo.",
+        description = "Reorder a layer or group within its current parent. Position 1 is the bottom of the stack.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -176,7 +176,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "set_layer_props",
-        description = "Cambia visibilidad, opacidad de 0 a 255 o mezcla de la capa.",
+        description = "Change a layer's visibility, opacity from 0 to 255, or blend mode.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -192,7 +192,7 @@ impl AsepriteMcpServer {
 
     #[tool(
         name = "merge_layers",
-        description = "Usa down para fusionar layer hacia abajo o flatten para aplanar todo el sprite visible.",
+        description = "Use down to merge layer into the layer below, or flatten to flatten the entire visible sprite.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
