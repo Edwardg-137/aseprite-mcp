@@ -67,7 +67,15 @@ local function image(layer,f,create,reading)
         assert(other.frameNumber==f or other.image.id~=src.id,"Celda vinculada a otro fotograma")
       end
     end
-    rect(cel.position.x,cel.position.y,src.width,src.height)
+    local cx,cy=cel.position.x,cel.position.y
+    if cx<0 or cy<0 or cx+src.width>spr.width or cy+src.height>spr.height then
+      for it in src:pixels() do
+        local gx,gy=cx+it.x,cy+it.y
+        if gx<0 or gy<0 or gx>=spr.width or gy>=spr.height then
+          assert((indexed and it()==clear) or (not indexed and select(4,channels(it()))==0),"Región fuera del lienzo")
+        end
+      end
+    end
     img:drawImage(src,cel.position,255,BlendMode.SRC)
   end
   return img
