@@ -1,6 +1,6 @@
 # Siete comandos de pixel art
 
-Cada comando se podrá usar por separado, repetir o saltar. La barra representa la invocación en el cliente. Los prompts MCP se registrarán sin ella. Al terminar, el modelo podrá sugerir otro paso y esperará a que lo solicites.
+Cada comando se usa por separado, se puede repetir o se puede saltar. La barra representa la invocación en el cliente; los prompts MCP están registrados sin ella (`boceto`, `espinas`, `acabado`, `validar`, `poses`, `transicion` y `validar-animacion`). Todos sus argumentos son cadenas opcionales (`filename`, `request` y, según el comando, `layer`, `frame` o `frames`, `region` y `tag`). Obtener un prompt devuelve sus instrucciones en memoria sin tocar el disco. Al terminar, el modelo puede sugerir otro paso y espera a que lo solicites.
 
 ## Elegir un recorrido
 
@@ -12,11 +12,11 @@ Cada comando se podrá usar por separado, repetir o saltar. La barra representa 
 | Animar un destello sin huesos | `/poses` → `/transicion` → `/acabado` → `/validar-animacion` |
 | Revisar un trabajo existente | `/validar` o `/validar-animacion` |
 
-**Tú defines el estilo.** Los comandos respetarán la indicación actual, el gemelo y el archivo general enlazado. Todos los tamaños, vistas, tiempos y técnicas de esta guía pertenecen a los ejemplos. Podrás trabajar sin definir un estilo o delegar una decisión puntual. Para analizar una imagen como referencia de estilo tendrás que [pedirlo expresamente](archivos-gemelos.md#referencias-visuales).
+**Tú defines el estilo.** Los comandos respetan la indicación actual, el gemelo y el archivo general enlazado. Todos los tamaños, vistas, tiempos y técnicas de esta guía pertenecen a los ejemplos. Puedes trabajar sin definir un estilo o delegar una decisión puntual. Para analizar una imagen como referencia de estilo tienes que [pedirlo expresamente](archivos-gemelos.md#referencias-visuales).
 
 ## /boceto
 
-Plantea la composición en una capa editable. Puede partir de una idea, un dibujo o una estructura. Según el encargo, trabaja con masas, líneas, espacios vacíos, grupos de píxeles, perspectiva o continuidad entre bordes. Respeta las dimensiones del trabajo existente. Si necesita crear un lienzo y falta una medida imprescindible, la solicitará.
+Plantea la composición en una capa editable. Puede partir de una idea, un dibujo o una estructura. Según el encargo, trabaja con masas, líneas, espacios vacíos, grupos de píxeles, perspectiva o continuidad entre bordes. Respeta las dimensiones del trabajo existente. Si necesita crear un lienzo y falta una medida imprescindible, la solicita.
 
 > `/boceto` Diseña una baldosa de 24 × 16 px que forme un río continuo al repetirla horizontalmente. Deja libre la orilla superior.
 
@@ -24,7 +24,7 @@ Plantea la composición en una capa editable. Puede partir de una idea, un dibuj
 
 Crea un esqueleto desde cero o sobre un dibujo. Representa la línea de acción, una raíz, huesos emparentados, articulaciones, apoyos y pivotes según lo que deba moverse. Vincula las piezas identificadas y guarda la estructura en el gemelo. Al cambiar una pose, los descendientes acompañan a su padre alrededor del pivote correspondiente.
 
-La guía se podrá ocultar sin alterar el arte. En un dibujo de una sola capa se podrán marcar articulaciones sin recortarlo. La separación de piezas requerirá que la solicites.
+La guía se puede ocultar sin alterar el arte. En un dibujo de una sola capa se pueden marcar articulaciones sin recortarlo. La separación de piezas requiere que la solicites.
 
 > `/espinas` Crea un lienzo de 48 × 64 px y construye el esqueleto de una lámpara con base fija, dos brazos y una pantalla articulada. Todavía no la dibujes.
 
@@ -32,7 +32,7 @@ La guía se podrá ocultar sin alterar el arte. En un dibujo de una sola capa se
 
 ## /acabado
 
-Termina o retoca una región, una capa, un dibujo completo o una selección de fotogramas. Podrá limpiar líneas, ajustar grupos de píxeles, trabajar color, materiales, luz, sombras y texturas o preservar deliberadamente irregularidades. Aplica solo las técnicas elegidas para el trabajo. Conserva los pivotes, tiempos y zonas ajenas al encargo.
+Termina o retoca una región, una capa, un dibujo completo o una selección de fotogramas. Puede limpiar líneas, ajustar grupos de píxeles, trabajar color, materiales, luz, sombras y texturas o preservar deliberadamente irregularidades. Aplica solo las técnicas elegidas para el trabajo. Conserva los pivotes, tiempos y zonas ajenas al encargo.
 
 > `/acabado` Ajusta solo las uniones de las baldosas. Conserva el tramado y los bordes irregulares. No añadas contornos.
 
@@ -62,4 +62,4 @@ Revisa el rango, el sentido de reproducción, las duraciones y las transiciones 
 
 > `/validar-animacion` Comprueba el ciclo de la lámpara, incluido el paso 8 → 1. Verifica la duración de 800 ms y si la base se desplaza.
 
-Las dos validaciones son de solo lectura. Sin gemelo o maestro indicarán qué se puede medir y qué falta para emitir un juicio. Las ediciones devolverán el identificador del respaldo previo.
+Las dos validaciones son de solo lectura. Sin gemelo o maestro indican qué se puede medir y qué falta para emitir un juicio. Las ediciones devuelven el identificador del respaldo previo.

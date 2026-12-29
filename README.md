@@ -4,7 +4,7 @@ Servidor MCP en Rust para crear, inspeccionar y editar cualquier tipo de pixel a
 
 **La dirección artística pertenece a cada proyecto.** El MCP no impondrá estética, orientación, perspectiva, resolución, paleta, proporciones ni nivel de detalle. Solo analizará el estilo de una imagen de referencia cuando lo pidas expresamente.
 
-**Estado actual · Desarrollo de v0.1.0.** El servidor ofrece 67 herramientas. Las consultas, exportaciones, copia exacta, diseños e historial funcionan sin Aseprite instalado. Para crear lienzos, editar sprites, importar capas o ejecutar Lua configura `ASEPRITE_PATH` con la ruta del ejecutable o incorpora Aseprite a `PATH` en el entorno del servidor.
+**Estado actual · Desarrollo de v0.1.0.** El servidor ofrece 67 herramientas y siete prompts independientes. Las consultas, exportaciones, copia exacta, diseños, historial y obtención de prompts funcionan sin Aseprite instalado. Para crear lienzos, editar sprites, importar capas o ejecutar Lua configura `ASEPRITE_PATH` con la ruta del ejecutable o incorpora Aseprite a `PATH` en el entorno del servidor.
 
 ## Probar el servidor local
 
@@ -75,9 +75,9 @@ Las escrituras requieren una carpeta de confianza con permisos para crear `.asep
 
 - **Ilustración o mosaico** — `/boceto` → `/acabado` → `/validar`.
 - **Animación articulada desde cero** — `/espinas` → `/boceto` → `/poses` → `/transicion` → `/acabado` → `/validar-animacion`.
-- **Dibujo existente** — podrás añadir huesos con `/espinas`, retocar un detalle con `/acabado` o ir directamente a una validación.
+- **Dibujo existente** — puedes añadir huesos con `/espinas`, retocar un detalle con `/acabado` o ir directamente a una validación.
 
-El orden es orientativo. Cada comando se invocará por separado. Las dos validaciones serán de solo lectura.
+El orden es orientativo. Cada comando se invoca por separado como prompt MCP (sin la barra inicial) y obtener sus instrucciones no modifica archivos. Las dos validaciones son de solo lectura.
 
 - [Comandos y ejemplos](docs/comandos.md)
 - [Archivos gemelos, maestros y restauración](docs/archivos-gemelos.md)

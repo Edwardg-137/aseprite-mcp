@@ -13,7 +13,7 @@ IDE o terminal
 
 ## Lectura
 
-La biblioteca `aseprite-format` lee los bytes de archivos `.aseprite` y `.ase`. Compone capas y grupos, muestra fotogramas, consulta colores y compara imágenes sin ejecutar Aseprite. Los informes incluyen duraciones, sentido de etiquetas, pivotes de slices y permisos de capa. La auditoría con `report_cels` indica el fotograma de origen de cada vínculo, incluso en celdas sin píxeles visibles. Los comandos de validación devolverán los hallazgos al cliente sin guardar informes en el proyecto.
+La biblioteca `aseprite-format` lee los bytes de archivos `.aseprite` y `.ase`. Compone capas y grupos, muestra fotogramas, consulta colores y compara imágenes sin ejecutar Aseprite. Los informes incluyen duraciones, sentido de etiquetas, pivotes de slices y permisos de capa. La auditoría con `report_cels` indica el fotograma de origen de cada vínculo, incluso en celdas sin píxeles visibles. Los comandos de validación devuelven los hallazgos al cliente sin guardar informes en el proyecto.
 
 Las coordenadas se miden desde la esquina superior izquierda, con origen `(0, 0)`. Los fotogramas empiezan en 1. Una capa se identifica por nombre o por su ruta, por ejemplo `personaje/torso`. Una selección ambigua se rechaza.
 
@@ -21,11 +21,11 @@ El lector admite hasta 256 MiB de archivo, 256 MiB para datos de imagen decodifi
 
 ## Decisiones artísticas y herramientas
 
-Los [siete comandos](comandos.md) ofrecerán instrucciones especializadas. El modelo interpretará la solicitud y el [diseño del proyecto](archivos-gemelos.md). Rust calculará medidas y verificará los datos, y las herramientas de dibujo ejecutarán los cambios solicitados. La presencia de una herramienta de contorno, tramado o interpolación no obligará a usarla.
+Los [siete comandos](comandos.md) ofrecen instrucciones especializadas. El modelo interpreta la solicitud y el [diseño del proyecto](archivos-gemelos.md). Rust calcula medidas y verifica los datos, y las herramientas de dibujo ejecutan los cambios solicitados. La presencia de una herramienta de contorno, tramado o interpolación no obliga a usarla.
 
-El análisis de estilo de imágenes será opcional y explícito. El modelo utilizará la imagen facilitada en el cliente o una vista en memoria del sprite indicado. Si el cliente no puede mostrarla al modelo, se informará de la limitación. El servidor no recorrerá carpetas en busca de ejemplos ni conservará un estilo compartido entre proyectos.
+El análisis de estilo de imágenes es opcional y explícito. El modelo utiliza la imagen facilitada en el cliente o una vista en memoria del sprite indicado. Si el cliente no puede mostrarla al modelo, se informa de la limitación. El servidor no recorre carpetas en busca de ejemplos ni conserva un estilo compartido entre proyectos.
 
-`/espinas` representará la jerarquía y los pivotes en el gemelo y dibujará una guía editable aparte. `/poses` y `/transicion` podrán usarla para colocar piezas y redibujar celdas. En esta primera versión se prevé animación por fotogramas. La guía no incorporará un motor de deformación de mallas ni dependerá de Spine.
+`/espinas` representa la jerarquía y los pivotes en el gemelo y dibuja una guía editable aparte. `/poses` y `/transicion` pueden usarla para colocar piezas y redibujar celdas. En esta primera versión se trabaja con animación por fotogramas. La guía no incorpora un motor de deformación de mallas ni depende de Spine.
 
 ## Escritura
 
@@ -46,7 +46,7 @@ Las salidas PNG, GIF y hojas de sprites son archivos derivados. Se codifican en 
 - Se trabaja con archivos guardados. El servidor carece de acceso a cambios abiertos en el editor que aún no se hayan guardado.
 - Las operaciones que necesiten Aseprite buscan `ASEPRITE_PATH` o el ejecutable en `PATH`. La ausencia del binario afecta solo a esas llamadas.
 - Lua libre tiene acceso a los recursos del proceso y requiere código de confianza. No se admite ejecutar sin archivo. El respaldo cubre los destinos gestionados por el servidor. Los efectos externos de un script arbitrario quedan fuera de esa garantía.
-- Los prompts MCP serán independientes. El cliente determinará cómo mostrarlos y cómo invocarlos. Obtener sus instrucciones no modificará archivos.
+- Los prompts MCP son independientes. El cliente determina cómo mostrarlos y cómo invocarlos. Obtener sus instrucciones no modifica archivos.
 
 ## Ejecución por lotes
 
