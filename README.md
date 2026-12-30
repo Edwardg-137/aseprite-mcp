@@ -6,17 +6,15 @@ Servidor MCP en Rust para crear, inspeccionar y editar cualquier tipo de pixel a
 
 **La dirección artística pertenece a cada proyecto.** El MCP no impondrá estética, orientación, perspectiva, resolución, paleta, proporciones ni nivel de detalle. Solo analizará el estilo de una imagen de referencia cuando lo pidas expresamente.
 
-La rama `main` ofrece 70 herramientas y siete prompts independientes. Puedes inspeccionar sprites, exportar, copiar, consultar diseños, comparar y restaurar respaldos, y reordenar fotogramas sin Aseprite instalado. Las operaciones de dibujo y la transferencia de celdas usan Aseprite.
+La versión v0.2.0 ofrece 70 herramientas y siete prompts independientes. Puedes inspeccionar sprites, exportar, copiar, consultar diseños, comparar y restaurar respaldos, y reordenar fotogramas sin Aseprite instalado. Las operaciones de dibujo y la transferencia de celdas usan Aseprite.
 
 ## Instalación rápida
 
-Descarga el ZIP de [v0.1.0](https://github.com/Edwardg-137/aseprite-mcp/releases/tag/v0.1.0) y extráelo en la carpeta donde quieras conservar el servidor. El ejecutable viene listo para usar.
+Descarga el ZIP de [v0.2.0](https://github.com/Edwardg-137/aseprite-mcp/releases/tag/v0.2.0) y extráelo en la carpeta donde quieras conservar el servidor. El ejecutable viene listo para usar.
 
-El ZIP de v0.1.0 incluye 67 herramientas. Para usar las tres nuevas, [compila desde `main`](docs/instalacion.md#elegir-el-binario).
-
-- [Windows x64](https://github.com/Edwardg-137/aseprite-mcp/releases/download/v0.1.0/aseprite-mcp-v0.1.0-x86_64-pc-windows-msvc.zip)
-- [Linux x64](https://github.com/Edwardg-137/aseprite-mcp/releases/download/v0.1.0/aseprite-mcp-v0.1.0-x86_64-unknown-linux-gnu.zip)
-- [macOS Apple Silicon](https://github.com/Edwardg-137/aseprite-mcp/releases/download/v0.1.0/aseprite-mcp-v0.1.0-aarch64-apple-darwin.zip)
+- [Windows x64](https://github.com/Edwardg-137/aseprite-mcp/releases/download/v0.2.0/aseprite-mcp-v0.2.0-x86_64-pc-windows-msvc.zip)
+- [Linux x64](https://github.com/Edwardg-137/aseprite-mcp/releases/download/v0.2.0/aseprite-mcp-v0.2.0-x86_64-unknown-linux-gnu.zip)
+- [macOS Apple Silicon](https://github.com/Edwardg-137/aseprite-mcp/releases/download/v0.2.0/aseprite-mcp-v0.2.0-aarch64-apple-darwin.zip)
 
 ### Codex
 

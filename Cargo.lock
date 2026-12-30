@@ -10,7 +10,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "aseprite-batch"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aseprite-design",
  "aseprite-format",
@@ -27,7 +27,7 @@ dependencies = [
 
 [[package]]
 name = "aseprite-design"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aseprite-format",
  "schemars",
@@ -37,7 +37,7 @@ dependencies = [
 
 [[package]]
 name = "aseprite-format"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "image",
@@ -47,7 +47,7 @@ dependencies = [
 
 [[package]]
 name = "aseprite-mcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aseprite-batch",
  "aseprite-design",
