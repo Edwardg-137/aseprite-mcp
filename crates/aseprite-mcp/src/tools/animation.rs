@@ -73,6 +73,40 @@ struct CopyFrames {
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct ReorderFrames {
+    /// Path to the sprite whose timeline will change.
+    filename: String,
+    /// First frame to move, counted from 1.
+    start_frame: u16,
+    /// Last frame to move, inclusive. Use 0 for the final frame. Omit to move one frame.
+    end_frame: Option<u16>,
+    /// First position of the moved range in the final timeline, counted from 1.
+    target_frame: u16,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TransferCels {
+    /// Path to the existing destination sprite.
+    filename: String,
+    /// Path to a different source sprite.
+    source_filename: String,
+    /// Source image layer name or path, such as "group/layer".
+    source_layer: String,
+    /// Existing editable destination image layer name or path.
+    target_layer: String,
+    /// First source frame, counted from 1.
+    start_frame: u16,
+    /// Last source frame, inclusive. Use 0 for the final source frame. Omit to copy one frame.
+    end_frame: Option<u16>,
+    /// First existing destination frame, counted from 1.
+    target_frame: u16,
+    /// Authorize replacing occupied destination cels. Existing cel links are protected.
+    overwrite: Option<bool>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct SetTag {
     filename: String,
     name: String,
@@ -257,6 +291,38 @@ impl AsepriteMcpServer {
         Parameters(p): Parameters<CopyFrames>,
     ) -> Result<CallToolResult, McpError> {
         run(move || managed("copy_frames", &p.filename, &p)).await
+    }
+
+    #[tool(
+        name = "reorder_frames",
+        description = "Move a contiguous range to a position in the final timeline. Keep frame durations and shared cel images, remap slice keys and the sidecar reference, and reject moves that would split a tag.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false
+        )
+    )]
+    async fn reorder_frames(
+        &self,
+        Parameters(p): Parameters<ReorderFrames>,
+    ) -> Result<CallToolResult, McpError> {
+        run(move || managed("reorder_frames", &p.filename, &p)).await
+    }
+
+    #[tool(
+        name = "transfer_cels",
+        description = "Copy image cels between existing sprites with matching color modes and indexed palettes. Preserve positions and opacity and copy linked source images as independent cels. Skip empty source frames. Only the destination changes.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false
+        )
+    )]
+    async fn transfer_cels(
+        &self,
+        Parameters(p): Parameters<TransferCels>,
+    ) -> Result<CallToolResult, McpError> {
+        run(move || managed("transfer_cels", &p.filename, &p)).await
     }
 
     #[tool(

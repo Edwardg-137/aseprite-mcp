@@ -50,6 +50,35 @@ local function raster(image, r)
   return out
 end
 
+if p.transfer then
+  local t = p.transfer
+  local source = assert(app.open("asset.aseprite"), "No se pudo abrir el sprite temporal de origen")
+  assert(spr.colorMode ~= ColorMode.INDEXED or (#source.palettes == 1 and #spr.palettes == 1),
+         "La transferencia no admite paletas indexadas por fotograma")
+  local source_layers = {}
+  local function collect_source(parent)
+    for _, layer in ipairs(parent.layers) do
+      source_layers[#source_layers + 1] = layer
+      if layer.isGroup then collect_source(layer) end
+    end
+  end
+  collect_source(source)
+  local from, to = source_layers[t.source_layer], layers[t.target_layer]
+  app.activeSprite = spr
+  app.transaction(function()
+    for _, row in ipairs(t.rows) do
+      local original, root, frame = from:cel(row[1]), from:cel(row[2]), row[3]
+      local old = to:cel(frame)
+      if old then spr:deleteCel(old) end
+      local new = spr:newCel(to, frame, root.image:clone(), original.position)
+      new.opacity, new.zIndex = original.opacity, original.zIndex
+      new.data, new.color, new.properties = root.data, root.color, root.properties
+    end
+  end)
+  source:close()
+  app.activeSprite = spr
+end
+
 app.transaction(function()
   local t = p.timeline
   if t then

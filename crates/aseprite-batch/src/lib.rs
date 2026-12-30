@@ -235,3 +235,94 @@ pub fn revert_snapshot(path: &Path, id: &str, allow_remove: bool) -> Result<Valu
         json!({"action":"revert_snapshot","restored_id":id,"snapshot_id":step.id,"files":step.outputs().collect::<Vec<_>>()}),
     )
 }
+
+pub fn compare_snapshot(path: &Path, id: &str) -> Result<Value> {
+    let work = Work::new(path)?;
+    let name = work.sprite.as_ref().ok_or("Indica un sprite o su gemelo")?;
+    uuid::Uuid::parse_str(id).map_err(|_| "Identificador de respaldo inválido")?;
+    let history_head = || -> Result<_> {
+        let steps = history(&work, false)?;
+        if steps.last().is_some_and(Snapshot::pending) {
+            return Err("Hay una operación pendiente de recuperación".into());
+        }
+        Ok(steps)
+    };
+    let steps = history_head()?;
+    let snapshot = steps
+        .iter()
+        .find(|step| step.id == id && step.committed())
+        .ok_or("No existe ese respaldo confirmado para el trabajo")?;
+    let before = snapshot.prior(&work)?;
+    let current = capture(&work, &work.dir)?;
+    if history_head()?.last().map(|s| &s.id) != steps.last().map(|s| &s.id)
+        || capture(&work, &work.dir)? != current
+    {
+        return Err("El trabajo cambió durante la comparación".into());
+    }
+    let old = sprite(&work, &before)?;
+    let new = sprite(&work, &current)?;
+    let mut frames = Vec::new();
+    let sprite_changed = before[name] != current[name];
+    let frame_count = old
+        .as_ref()
+        .map_or(0, |s| s.frames.len())
+        .max(new.as_ref().map_or(0, |s| s.frames.len()));
+    for frame in (1..=frame_count).filter(|_| sprite_changed) {
+        let duration = |s: Option<&SpriteFile>| {
+            s.and_then(|s| s.frames.get(frame - 1))
+                .map(|f| f.duration_ms)
+        };
+        let durations = [duration(old.as_ref()), duration(new.as_ref())];
+        let a = diff::frame_canvas(old.as_ref(), new.as_ref(), frame)?;
+        let b = diff::frame_canvas(new.as_ref(), old.as_ref(), frame)?;
+        let (pixels, bounds) = diff::diff_canvases(&a, &b)?;
+        if pixels > 0 || durations[0] != durations[1] {
+            frames.push(json!({
+                "frame":frame, "changed_pixels":pixels, "changed_bounds":bounds,
+                "snapshot_duration_ms":durations[0], "current_duration_ms":durations[1],
+            }));
+        }
+    }
+    let measured = |sprite: Option<&SpriteFile>| -> Result<Value> {
+        let Some(s) = sprite else {
+            return Ok(Value::Null);
+        };
+        let mut report = json!(s.info_report(false, "", None)?);
+        report["palette"] = json!(s.palette);
+        report["grid"] = json!(s.grid);
+        Ok(report)
+    };
+    let design_fields = |files: &Files| -> Result<Value> {
+        let doc = document(&work, files)?;
+        let mut fields = json!(doc.fields);
+        fields["structure"] = json!(doc.structure);
+        fields["master"] = json!(doc.master);
+        Ok(fields)
+    };
+    Ok(json!({
+        "snapshot_id":id,
+        "snapshot_sprite_exists":old.is_some(), "current_sprite_exists":new.is_some(),
+        "frames":frames, "sprite_changed":sprite_changed,
+        "sprite_metadata": changed_fields(&measured(old.as_ref())?, &measured(new.as_ref())?),
+        "design_changed": before[&work.design] != current[&work.design],
+        "design_fields": changed_fields(&design_fields(&before)?, &design_fields(&current)?),
+    }))
+}
+
+fn changed_fields(before: &Value, current: &Value) -> Value {
+    let mut changes = serde_json::Map::new();
+    let keys: std::collections::BTreeSet<_> = [before, current]
+        .into_iter()
+        .filter_map(Value::as_object)
+        .flat_map(|object| object.keys())
+        .collect();
+    for key in keys {
+        if before[key] != current[key] {
+            changes.insert(
+                key.clone(),
+                json!({"snapshot":before[key], "current":current[key]}),
+            );
+        }
+    }
+    Value::Object(changes)
+}

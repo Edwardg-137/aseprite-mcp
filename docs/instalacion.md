@@ -5,7 +5,7 @@
 - **Desde un paquete**. Descarga el ZIP de tu plataforma en la [instalación rápida](../README.md#instalación-rápida) y extráelo. Esta opción funciona sin Rust. Usa `aseprite-mcp.exe` en Windows y `aseprite-mcp` en Linux o macOS. Si el extractor omite el permiso de ejecución en Linux o macOS, aplica `chmod +x ./aseprite-mcp` en la carpeta extraída.
 - **Desde el código**. Usa Rust estable (mínimo 1.88) y el enlazador de tu plataforma. Desde la raíz ejecuta `cargo build --release --locked -p aseprite-mcp`. El ejecutable queda en `target/release/`.
 
-Aseprite se instala por separado. Hazlo accesible en el `PATH` del cliente o indica su ejecutable con `ASEPRITE_PATH` para crear lienzos, dibujar, modificar capas o fotogramas, importar imágenes y ejecutar Lua. Inspección, vistas, exportación, copia exacta, diseño e historial funcionan sin lanzarlo. Consulta los [límites de arquitectura](arquitectura.md#límites) y las [condiciones de escritura](arquitectura.md#alcance-de-una-edición).
+Aseprite se instala por separado. Hazlo accesible en el `PATH` del cliente o indica su ejecutable con `ASEPRITE_PATH` para crear lienzos, dibujar, editar capas, transferir celdas, importar imágenes y ejecutar Lua. Inspección, vistas, exportación, copia exacta, diseño, historial y `reorder_frames` funcionan sin lanzarlo. Consulta los [límites de arquitectura](arquitectura.md#límites) y las [condiciones de escritura](arquitectura.md#alcance-de-una-edición).
 
 ## Codex con Aseprite
 
@@ -66,7 +66,7 @@ Usa rutas de sprite absolutas si el cliente no permite fijar el directorio de tr
 
 ## Primera prueba
 
-1. Conecta el servidor desde el cliente. El catálogo presenta 67 herramientas. Si el cliente admite prompts MCP, puedes pedirle que liste los siete [comandos independientes](comandos.md).
+1. Conecta el servidor desde el cliente. El ZIP de v0.1.0 presenta 67 herramientas y la compilación desde `main` presenta 70. Si el cliente admite prompts MCP, puedes pedirle que liste los siete [comandos independientes](comandos.md).
 2. Usa un sprite desechable guardado. Llama a `get_sprite_info` con `{"filename":"/ruta/al/proyecto/prueba.aseprite"}` y comprueba que devuelve las dimensiones, capas y tiempos esperados. También puedes pedir `view_sprite` para ver el fotograma sin guardar un PNG.
 3. Para probar escritura con Aseprite disponible, crea un lienzo en una carpeta desechable con `create_canvas`, usando `filename`, `width: 16` y `height: 16`. Dibuja un punto con `draw_pixels` y guarda el `snapshot_id` devuelto. Cierra la sesión MCP, vuelve a conectar y llama a `list_snapshots` y `revert_snapshot` con el mismo `filename` y el identificador. Comprueba el estado previo en el sprite y en su [gemelo](archivos-gemelos.md).
 

@@ -48,7 +48,11 @@ Revisa el dibujo según el encargo. Distingue los datos medidos, los incumplimie
 
 ## /poses
 
-Define los estados clave y su ritmo. Admite estructuras, poses manuales y formas sin articulaciones. Si pides guardar las claves, duraciones y restricciones acordadas, las registra en el gemelo. Deja libres los intermedios y protege los fotogramas ajenos al encargo.
+Para figuras articuladas, aplica el método de `/espinas` antes de dibujar las poses. Usa el fotograma de referencia del gemelo o, si falta, el inicial del sujeto. Si faltan la jerarquía o la guía inicial, completa lo que falte y lo comprueba. Puedes empezar directamente por `/poses`.
+
+En cada clave usa su guía existente o dibuja los ejes y pivotes de esa postura en una celda independiente de la misma capa. Compara la perspectiva, el escorzo, las proporciones y los apoyos con la referencia y las claves vecinas. Conserva la jerarquía de referencia, respeta las guías manuales y deja las nuevas ocultas para la reproducción.
+
+Los efectos sin articulaciones y los ajustes exclusivos de tiempo no requieren huesos. Si pides guardar las claves, duraciones y restricciones acordadas, las registra en el gemelo. Deja libres los intermedios y protege los fotogramas ajenos al encargo.
 
 > `/poses` En ocho fotogramas de 100 ms, prepara la lámpara erguida en 1 e inclinada en 5. Mantén la base fija y deja que la pantalla siga al segundo brazo.
 

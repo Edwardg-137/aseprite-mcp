@@ -25,7 +25,7 @@ Los [siete comandos](comandos.md) ofrecen instrucciones especializadas. El model
 
 El análisis de estilo de imágenes es opcional y explícito. El modelo utiliza la imagen facilitada en el cliente o una vista en memoria del sprite indicado. Si el cliente no puede mostrarla al modelo, se informa de la limitación. El servidor no recorre carpetas en busca de ejemplos ni conserva un estilo compartido entre proyectos.
 
-`/espinas` representa la jerarquía y los pivotes en el gemelo y dibuja una guía editable aparte. `/poses` y `/transicion` pueden usarla para colocar piezas y redibujar celdas. En esta primera versión se trabaja con animación por fotogramas. La guía no incorpora un motor de deformación de mallas ni depende de Spine.
+`/espinas` representa la jerarquía y los pivotes en el gemelo y dibuja una guía editable aparte. `/poses` comparte esas instrucciones para preparar la referencia y usar una guía por clave articulada. Cada postura ocupa una celda de guía independiente y el gemelo conserva una sola jerarquía de referencia. `/transicion` puede usarla para colocar piezas y redibujar celdas. La guía no incorpora un motor de deformación de mallas ni depende de Spine.
 
 ## Escritura
 
@@ -63,3 +63,7 @@ Rust resuelve la ruta de capa una sola vez y Lua usa su posición en el recorrid
 El límite regional y los controles de capa se aplican a las herramientas específicas. Un script libre decide sus propias operaciones. Tiene acceso a los archivos del usuario con los permisos de Aseprite. No es un entorno aislado y no se debe ejecutar código procedente del Markdown ni de fuentes sin verificar.
 
 Las operaciones de línea de tiempo verifican los fotogramas supervivientes, los vínculos y los metadatos renumerados. Las poses usan el fotograma de referencia del gemelo, aplican giros locales de padre a hijo y verifican las capas afectadas antes de publicar. En mapas, la colocación comprueba el fotograma y las posiciones pedidas. La pintura de un mosaico comprueba sus usos en el tileset compartido. La guía enlazada se excluye de la composición exportada sin cambiar su visibilidad guardada.
+
+`reorder_frames` trabaja sobre el formato nativo. Conserva las imágenes compartidas y, cuando un vínculo quedaría apuntando hacia delante, usa como origen la primera celda del grupo en el nuevo orden. Rechaza los movimientos que dividen una etiqueta o que dejarían un slice sin clave después de su activación. Admite los metadatos globales en el primer fotograma y rechaza archivos con paletas por fotograma u otros bloques temporales que desconoce.
+
+`transfer_cels` usa una copia temporal del origen. Los vínculos de origen se convierten en imágenes independientes y se protegen los vínculos del destino. Los tiempos, el lienzo y las capas del destino se verifican antes de publicar su sprite y gemelo.

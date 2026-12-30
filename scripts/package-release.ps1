@@ -19,7 +19,11 @@ try {
     $executable = Join-Path $targetDir "$triple/release/$binary"
     $docs = @(
         'LICENSE', 'README.md', 'CONTRIBUTING.md', 'docs/instalacion.md',
-        'docs/arquitectura.md', 'docs/archivos-gemelos.md', 'docs/comandos.md'
+        'docs/arquitectura.md', 'docs/archivos-gemelos.md', 'docs/comandos.md',
+        'assets/aseprite-mcp/banner.png', 'assets/ejemplo/rata-poseida.gif',
+        'assets/ejemplo/boceto.png', 'assets/ejemplo/acabado.png', 'assets/ejemplo/validar.png',
+        'assets/ejemplo/espinas.png', 'assets/ejemplo/poses.png', 'assets/ejemplo/transicion.png',
+        'assets/ejemplo/validar-animacion.png'
     )
     $archive = Join-Path $targetDir "aseprite-mcp-v$version-$triple.zip"
     $temporary = "$archive.$([guid]::NewGuid()).tmp"

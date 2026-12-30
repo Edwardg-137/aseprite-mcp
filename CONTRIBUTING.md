@@ -43,9 +43,9 @@ Las pruebas ordinarias de Cargo omiten estos casos de integración. El ejecutor 
 
 ## Distribución
 
-Desde la raíz, con Rust estable y PowerShell 7.4 o posterior, ejecuta `pwsh -NoProfile -File ./scripts/package-release.ps1`. El script compila con `Cargo.lock` para el destino nativo de Rust e imprime la ruta a `target/aseprite-mcp-v<versión>-<destino>.zip`. Un paquete contiene exactamente el ejecutable (`aseprite-mcp.exe` en Windows, `aseprite-mcp` en Linux y macOS), `LICENSE`, `README.md`, `CONTRIBUTING.md` y las cuatro guías `docs/{instalacion,arquitectura,archivos-gemelos,comandos}.md`. Los créditos viajan en el README.
+Desde la raíz, con Rust estable y PowerShell 7.4 o posterior, ejecuta `pwsh -NoProfile -File ./scripts/package-release.ps1`. El script compila con `Cargo.lock` para el destino nativo de Rust e imprime la ruta a `target/aseprite-mcp-v<versión>-<destino>.zip`. Un paquete contiene el ejecutable (`aseprite-mcp.exe` en Windows, `aseprite-mcp` en Linux y macOS), `LICENSE`, `README.md`, `CONTRIBUTING.md`, las cuatro guías `docs/{instalacion,arquitectura,archivos-gemelos,comandos}.md` y las imágenes enlazadas en el README. Los créditos viajan en el README.
 
-El inventario publicable del repositorio incluye manifiestos, lockfile, fuentes y pruebas sintéticas de los crates, documentación pública, licencia, convenciones de Git, script de empaquetado y flujo de CI. La planificación privada, Graphify, el arte local, las credenciales, los ajustes personales, los respaldos y los resultados de pruebas quedan fuera del repositorio y del ZIP.
+El inventario publicable del repositorio incluye manifiestos, lockfile, fuentes y pruebas sintéticas de los crates, documentación pública, licencia, convenciones de Git, script de empaquetado, flujo de CI y los archivos de marca y vistas del ejemplo en `assets/`. La planificación privada, Graphify, los editables del ejemplo, las credenciales, los ajustes personales, los respaldos y los resultados de pruebas quedan fuera del repositorio y del ZIP.
 
 GitHub Actions comprueba Windows, Linux y macOS. Cada sistema ejecuta las pruebas con Rust estable y 1.88.0, y formato y Clippy con estable. Cuando pasan las comprobaciones, la matriz de empaquetado sube un ZIP por sistema como artefacto del trabajo. La publicación de versiones corresponde al propietario.
 

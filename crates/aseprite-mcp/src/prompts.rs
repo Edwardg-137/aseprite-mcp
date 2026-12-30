@@ -151,6 +151,12 @@ const VISUAL_REFERENCES_POLICY: &str = "\
   3. **Explicit persistence**. In an editing command, use `update_design` only if the user asks to save a rule and names the target sidecar or master. Record the value, source, and authorized scope in that document.
 - If the image is unavailable or the client cannot provide visual input, state the limitation, avoid guessing, and leave traits that depend on the image open.";
 
+const BONE_GUIDE: &str = "\
+   - Preserve existing artwork pixels. On a single-layer drawing, mark the joints without cutting up the artwork unless the user explicitly requests separation. Leave bone `layer` fields unset or link only pieces that already have their own layers.
+   - Create or reuse a normal image layer in a hideable group using `add_group` and `add_layer` as needed. Draw axes and pivots with `draw_line`, `draw_path`, or `draw_pixels`. Keep the guide off protected reference layers.
+   - Use `update_design` with `changes.structure` containing the 1-based reference `frame`, the `guide` layer path, any fixed `support` layer, and `bones`. Give each bone a unique `name`, an integer `pivot` and `end` in `[x, y]` format, and an optional `layer`. Use one root without a `parent` and give all other bones an existing parent without forming cycles. Named pivots may share coordinates.
+   - Fit the hierarchy to the subject. Mechanisms, creatures, and effects do not require humanoid anatomy, and works without joints may need no skeleton.";
+
 const EDIT_STOP_AND_SNAPSHOTS: &str = "\
 ## When to stop, backups, and completion
 - If an essential detail is missing, such as `filename` or the dimensions of a new canvas, ask only for the missing detail before writing.
@@ -251,24 +257,21 @@ impl AsepriteMcpServer {
                 ("frame", args.frame.as_deref()),
             ])
         );
-        let body = "\
+        let body = format!("\
 ## Workflow
 1. **Inspect the work**. Use `read_design` and, for an existing sprite, `get_sprite_info` to check dimensions, layers, groups, and frames before writing.
 2. **Start from a new canvas or existing art**.
    - For a requested new canvas, call `create_canvas` only with confirmed `filename`, `width`, and `height`. You can record the skeleton before drawing any pieces.
-   - Preserve existing artwork pixels. On a single-layer drawing, mark the joints without cutting up the artwork unless the user explicitly requests separation. Leave bone `layer` fields unset or link only pieces that already have their own layers.
 3. **Draw the guide and record the hierarchy**.
-   - Create or reuse a normal image layer in a hideable group using `add_group` and `add_layer` as needed. Draw axes and pivots with `draw_line`, `draw_path`, or `draw_pixels`. Keep the guide off protected reference layers.
-   - Use `update_design` with `changes.structure` containing the 1-based reference `frame`, the `guide` layer path, any fixed `support` layer, and `bones`. Give each bone a unique `name`, an integer `pivot` and `end` in `[x, y]` format, and an optional `layer`. Use one root without a `parent` and give all other bones an existing parent without forming cycles. Named pivots may share coordinates.
-   - Fit the hierarchy to the subject. Mechanisms, creatures, and effects do not require humanoid anatomy, and works without joints may need no skeleton.
-4. **Verify**. Inspect the result with `view_sprite` in memory. Use `set_layer_props` (`visible: false`) to hide the guide when requested or to check the art in isolation. Respect the requested final visibility. Exports exclude the guide recorded in the sidecar.";
+{BONE_GUIDE}
+4. **Verify**. Inspect the result with `view_sprite` in memory. Use `set_layer_props` (`visible: false`) to hide the guide when requested or to check the art in isolation. Respect the requested final visibility. Exports exclude the guide recorded in the sidecar.");
         build_prompt(
             "Create an optional bone hierarchy and record its pivots and hideable guide.",
             &[
                 &ctx,
                 PRECEDENCE_AND_NEUTRALITY,
                 VISUAL_REFERENCES_POLICY,
-                body,
+                &body,
                 EDIT_STOP_AND_SNAPSHOTS,
             ],
         )
@@ -352,7 +355,7 @@ impl AsepriteMcpServer {
 
     #[prompt(
         name = "poses",
-        description = "Set keyframes, supports, and timing for animation with or without a skeleton, leaving in-betweens open."
+        description = "Set keyframes, supports, and timing. Prepare missing reference bones and use a guide for each articulated pose."
     )]
     async fn poses(&self, Parameters(args): Parameters<PosesArgs>) -> GetPromptResult {
         let ctx = format!(
@@ -364,25 +367,30 @@ impl AsepriteMcpServer {
                 ("tag", args.tag.as_deref()),
             ])
         );
-        let body = "\
+        let body = format!("\
 ## Workflow
 1. **Inspect the work**. Use `read_design` and `get_sprite_info` to check the structure, tags, and durations. If there are multiple frames, use `audit_animation` with `report_cels: true` to identify cel links.
-2. **Build keyframes for the subject**.
-   - For bones defined in the sidecar, apply local angles in degrees with `place_cel` and `bone_rotations`. Rotations propagate from the reference frame (`structure.frame`) to descendants, with the declared `support` held fixed. If `add_frames` or `duplicate_frames` copied cels into the keyframes, use `overwrite: true` only if replacing those cels is within the authorized scope.
-   - For manual poses or changes in foreshortening, prepare frames with `add_frames`, `duplicate_frames`, or `copy_frames` and redraw the silhouette on the appropriate editable layers.
+2. **Apply the `/espinas` workflow before posing an articulated subject**. Skip the guide steps for timing-only edits and subjects without joints.
+   - Inspect the reference art and its guide separately with `view_sprite`, including hidden guides. Use `structure.frame` if defined, otherwise the initial frame of the subject. Reuse existing bones and guide cels. If both are present, verify their alignment and go to step 3. Otherwise complete only the missing parts as follows and verify both before drawing any pose.
+{BONE_GUIDE}
+3. **Build keyframes for the subject**.
+   - Prepare missing frames with `add_frames`, `duplicate_frames`, or `copy_frames` as needed. Leave guide cels empty for new poses or adapt independent copies to the new pose.
+   - For each articulated keyframe, inspect and use its existing guide. If absent, draw the posed axes and pivots in an independent cel on the same guide layer before drawing the art. Keep the original `structure.frame` and hierarchy in the sidecar. Preserve manual guides and avoid editing linked cels. Check perspective, foreshortening, proportions and contacts against the reference and adjacent keys.
+   - For bones linked to separate pieces, apply local angles in degrees with `place_cel` and `bone_rotations`. Rotations propagate from the reference frame (`structure.frame`) to descendants, with the declared `support` held fixed. If `add_frames` or `duplicate_frames` copied cels into the keyframes, use `overwrite: true` only if replacing those cels is within the authorized scope.
+   - For manual poses or changes in foreshortening, redraw the silhouette on the appropriate editable layers using the posed guide.
    - For flashes, pulses, simple mechanisms, or other subjects without bones, key changes in area, position, opacity, or color as needed.
-3. **Set timing and record agreed decisions**.
+4. **Set timing and record agreed decisions**.
    - Use `set_frame_duration` and `set_tag` when timing or tag ranges are defined. Do not impose 100 ms, 12 or 24 fps, or organic elasticity on mechanical or abstract motion.
    - If the user asks to save the agreed keys, durations, and constraints, record them as text in `changes.animation` via `update_design`.
    - Leave in-betweens open and preserve keyframes and tags outside the request.
-4. **Verify**. Review keyframes and timing with `get_sprite_info` and `view_sprite` in memory.";
+5. **Verify**. Review keyframes and timing with `get_sprite_info` and `view_sprite` in memory. Compare each pose with its guide and check clean playback with guides hidden. Restore prior guide visibility and leave new guides hidden unless requested otherwise.");
         build_prompt(
             "Set keyframes, supports, and durations while leaving in-betweens open.",
             &[
                 &ctx,
                 PRECEDENCE_AND_NEUTRALITY,
                 VISUAL_REFERENCES_POLICY,
-                body,
+                &body,
                 EDIT_STOP_AND_SNAPSHOTS,
             ],
         )

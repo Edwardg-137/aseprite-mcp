@@ -147,6 +147,7 @@ async fn catalog_and_inspection() {
         "read_design",
         "update_design",
         "list_snapshots",
+        "compare_snapshot",
         "create_canvas",
         "copy_sprite",
         "revert_snapshot",
@@ -155,6 +156,8 @@ async fn catalog_and_inspection() {
         "set_frame_duration",
         "duplicate_frames",
         "copy_frames",
+        "reorder_frames",
+        "transfer_cels",
         "set_tag",
         "place_cel",
         "offset_cels",
@@ -190,6 +193,7 @@ async fn catalog_and_inspection() {
                     | "list_slices"
                     | "read_design"
                     | "list_snapshots"
+                    | "compare_snapshot"
             )
         );
         assert!(schema["inputSchema"]["properties"].is_object());
@@ -517,7 +521,7 @@ fn session_with(
         &mut input,
         json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
     );
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 67);
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 70);
     let prompts = request(
         &mut input,
         json!({"jsonrpc":"2.0","id":3,"method":"prompts/list","params":{}}),
@@ -539,6 +543,203 @@ fn session_with(
 fn data(result: Value) -> Value {
     assert_ne!(result["isError"], true, "{result}");
     serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
+#[test]
+fn reorder_and_compare_snapshot_over_stdio() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = "orden.aseprite";
+    let path = dir.path().join(file);
+    let twin = dir.path().join("orden.design.md");
+    let mut builder = SpriteBuilder::new(4, 4, ColorMode::Rgba);
+    let layer = builder.add_layer(LayerSpec::image("Arte"));
+    builder.add_tag("clave", 1, 3, TagDirection::PingPong);
+    builder.add_slice("Pivote", 1, 0, 0, 2, 2, Some((1, 1)));
+    let a = builder.add_frame(110);
+    let b = builder.add_frame(70);
+    let c = builder.add_frame(40);
+    builder.add_frame(125);
+    builder.add_compressed_cel(a, layer, 0, 0, 1, 1, 255, 0, &[250, 20, 10, 255]);
+    builder.add_linked_cel(b, layer, 1, 0, 170, a as u16);
+    builder.add_compressed_cel(c, layer, 2, 0, 1, 1, 255, 0, &[10, 200, 20, 255]);
+    let original = builder.build();
+    std::fs::write(&path, &original).unwrap();
+    session(dir.path(), |call| {
+        data(call(
+            "update_design",
+            json!({
+                "filename":file, "changes":{"structure":{"frame":1,"bones":[
+                    {"name":"raiz","pivot":[0,0],"end":[1,0],"layer":"Arte"}
+                ]}}
+            }),
+        ));
+        let prior_twin = std::fs::read(&twin).unwrap();
+        let rejected = call(
+            "reorder_frames",
+            json!({
+                "filename":file, "start_frame":2, "target_frame":4
+            }),
+        );
+        assert_eq!(rejected["isError"], true, "{rejected}");
+        assert!(rejected.to_string().contains("dividiría"));
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        let report = data(call(
+            "reorder_frames",
+            json!({
+                "filename":file, "start_frame":2, "end_frame":3, "target_frame":1
+            }),
+        ));
+        let moved = std::fs::read(&path).unwrap();
+        let moved_twin = std::fs::read(&twin).unwrap();
+        let sprite = SpriteFile::from_bytes(&moved).unwrap();
+        assert_eq!(
+            sprite
+                .frames
+                .iter()
+                .map(|f| f.duration_ms)
+                .collect::<Vec<_>>(),
+            [70, 40, 110, 125]
+        );
+        use aseprite_format::CelContent;
+        assert!(matches!(
+            sprite.frames[0].cels[0].content,
+            CelContent::Image { .. }
+        ));
+        assert_eq!(sprite.frames[0].cels[0].opacity, 170);
+        assert_eq!(
+            sprite.frames[2].cels[0].content,
+            CelContent::Linked { target_frame: 0 }
+        );
+        assert_eq!(sprite.slices[0].keys[0].frame, 1);
+        assert_eq!(sprite.tags[0].direction, TagDirection::PingPong);
+        let args = json!({"filename":file, "snapshot_id":report["snapshot_id"]});
+        let count = data(call("list_snapshots", json!({"filename":file})))["snapshots"]
+            .as_array()
+            .unwrap()
+            .len();
+        let comparison = data(call("compare_snapshot", args.clone()));
+        assert_eq!(comparison["frames"].as_array().unwrap().len(), 3);
+        assert_eq!(comparison["frames"][0]["snapshot_duration_ms"], 110);
+        assert_eq!(
+            comparison["design_fields"]["structure"]["current"]["frame"],
+            3
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), moved);
+        assert_eq!(std::fs::read(&twin).unwrap(), moved_twin);
+        assert_eq!(
+            data(call("list_snapshots", json!({"filename":file})))["snapshots"]
+                .as_array()
+                .unwrap()
+                .len(),
+            count
+        );
+        data(call("revert_snapshot", args));
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert_eq!(std::fs::read(&twin).unwrap(), prior_twin);
+    });
+}
+
+#[test]
+#[ignore = "Requiere ASEPRITE_PATH real"]
+fn real_transfer_cels_between_sprites() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::var("ASEPRITE_PATH").unwrap();
+    let mut origin = SpriteBuilder::new(8, 8, ColorMode::Rgba);
+    origin.set_palette(vec![Rgba::new(20, 30, 40, 255)]);
+    let layer = origin.add_layer(LayerSpec::image("Brillo"));
+    let a = origin.add_frame(90);
+    origin.add_frame(100);
+    let c = origin.add_frame(110);
+    origin.add_compressed_cel(a, layer, 1, 2, 1, 1, 190, 0, &[20, 30, 40, 255]);
+    origin.add_linked_cel(c, layer, 3, 4, 130, a as u16);
+    let origin = origin.build();
+    let source = dir.path().join("origen.aseprite");
+    std::fs::write(&source, &origin).unwrap();
+    let mut destination = SpriteBuilder::new(8, 8, ColorMode::Rgba);
+    destination.set_palette(vec![Rgba::new(35, 80, 95, 255)]);
+    let layer = destination.add_layer(LayerSpec::image("Destino"));
+    let a = destination.add_frame(71);
+    let b = destination.add_frame(72);
+    destination.add_frame(73);
+    destination.add_compressed_cel(a, layer, 0, 0, 1, 1, 255, 0, &[255, 255, 255, 255]);
+    destination.add_compressed_cel(b, layer, 0, 0, 1, 1, 255, 0, &[40, 40, 40, 255]);
+    let destination = destination.build();
+    let output = dir.path().join("destino.aseprite");
+    std::fs::write(&output, &destination).unwrap();
+    session_with(dir.path(), &exe, |call| {
+        let mut args = json!({
+            "filename":"destino.aseprite", "source_filename":"origen.aseprite",
+            "source_layer":"Brillo", "target_layer":"Destino", "start_frame":1,
+            "end_frame":3, "target_frame":1,
+        });
+        assert_eq!(call("transfer_cels", args.clone())["isError"], true);
+        assert_eq!(std::fs::read(&output).unwrap(), destination);
+        args["overwrite"] = json!(true);
+        data(call("transfer_cels", args));
+        assert_eq!(std::fs::read(&source).unwrap(), origin);
+        assert!(!dir.path().join("origen.design.md").exists());
+        let sprite = SpriteFile::from_bytes(&std::fs::read(&output).unwrap()).unwrap();
+        let cels = sprite.frames.iter().map(|f| &f.cels[0]).collect::<Vec<_>>();
+        assert_eq!((cels[0].x, cels[0].y, cels[0].opacity), (1, 2, 190));
+        assert_eq!((cels[2].x, cels[2].y, cels[2].opacity), (3, 4, 130));
+        assert_eq!(cels[0].content, cels[2].content);
+        assert_eq!(
+            sprite.frames[1].cels,
+            SpriteFile::from_bytes(&destination).unwrap().frames[1].cels
+        );
+    });
+}
+
+#[test]
+#[ignore = "Requiere ASEPRITE_PATH real"]
+fn real_reorder_reopens_link_and_tag_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::var("ASEPRITE_PATH").unwrap();
+    let file = "vinculos.aseprite";
+    session_with(dir.path(), &exe, |call| {
+        data(call(
+            "create_canvas",
+            json!({"filename":file, "width":4, "height":4}),
+        ));
+        data(call(
+            "run_lua_script",
+            json!({"filename":file, "script":r#"
+            local layer = spr.layers[1]
+            layer.isContinuous = true
+            local image = Image(1, 1, spr.colorMode)
+            image:drawPixel(0, 0, app.pixelColor.rgba(240, 20, 30, 255))
+            local cel = spr:newCel(layer, 1, image, Point(1, 1))
+            cel.data = "imagen compartida"
+            spr:newFrame()
+            spr:newFrame()
+            local first = spr:newTag(1, 1)
+            first.name, first.data = "primera", "texto de la primera"
+            local last = spr:newTag(3, 3)
+            last.name, last.data = "ultima", "texto de la ultima"
+        "#}),
+        ));
+        let before = std::fs::read(dir.path().join(file)).unwrap();
+        let original = SpriteFile::from_bytes(&before).unwrap();
+        assert!(matches!(
+            original.frames[2].cels[0].content,
+            aseprite_format::CelContent::Linked { .. }
+        ));
+        data(call(
+            "reorder_frames",
+            json!({"filename":file, "start_frame":3, "target_frame":1}),
+        ));
+        data(call(
+            "run_lua_script",
+            json!({"filename":file, "script":r#"
+            local layer = spr.layers[1]
+            local first, moved = layer:cel(1), layer:cel(2)
+            assert(first.image.id == moved.image.id)
+            assert(moved.data == "imagen compartida")
+            assert(spr.tags[1].name == "ultima" and spr.tags[1].data == "texto de la ultima")
+            assert(spr.tags[2].name == "primera" and spr.tags[2].data == "texto de la primera")
+        "#}),
+        ));
+    });
 }
 
 #[test]
@@ -1660,6 +1861,20 @@ async fn prompts_isolation_and_read_only_contracts() {
                 text.contains("snapshot_id") && text.contains("revert_snapshot"),
                 "trazabilidad de respaldo en {name}"
             );
+        }
+
+        if name == "poses" {
+            for prompt in [bare_text, text] {
+                let (reference, keys) = prompt.split_once("Build keyframes").unwrap();
+                assert!(reference.contains("`/espinas`"));
+                assert!(reference.contains("before drawing any pose"));
+                assert!(reference.contains("`changes.structure`"));
+                assert!(reference.contains("subjects without joints"));
+                assert!(keys.contains("use its existing guide"));
+                assert!(keys.contains("independent cel"));
+                assert!(keys.contains("perspective"));
+                assert!(keys.contains("guides hidden"));
+            }
         }
 
         if name == "transicion" {

@@ -41,6 +41,15 @@ struct ListSnapshots {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct CompareSnapshot {
+    /// Path to the sprite or its design sidecar.
+    filename: String,
+    /// Identifier of the prior state returned by list_snapshots.
+    snapshot_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct RevertSnapshot {
     /// Sprite, design sidecar, master, or `history_filename` for a derived output.
     filename: String,
@@ -107,6 +116,21 @@ impl AsepriteMcpServer {
         Parameters(p): Parameters<ListSnapshots>,
     ) -> Result<CallToolResult, McpError> {
         run(move || aseprite_batch::list_snapshots(Path::new(&p.filename))).await
+    }
+    #[tool(
+        name = "compare_snapshot",
+        description = "Compare a verified prior state with the current sprite and design sidecar. Report visible pixel changes, frame durations, sprite metadata, and design fields without restoring or writing files.",
+        annotations(
+            read_only_hint = true,
+            idempotent_hint = true,
+            destructive_hint = false
+        )
+    )]
+    async fn compare_snapshot(
+        &self,
+        Parameters(p): Parameters<CompareSnapshot>,
+    ) -> Result<CallToolResult, McpError> {
+        run(move || aseprite_batch::compare_snapshot(Path::new(&p.filename), &p.snapshot_id)).await
     }
     #[tool(
         name = "revert_snapshot",

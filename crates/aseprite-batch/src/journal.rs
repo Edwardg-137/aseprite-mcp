@@ -157,7 +157,7 @@ impl Snapshot {
         sync_dir(dir)
     }
 
-    fn prior(&self, work: &Work) -> Result<Files> {
+    pub(crate) fn prior(&self, work: &Work) -> Result<Files> {
         let work = work.with_outputs(self.before.keys().cloned())?;
         let dir = work.history()?.join(&self.id);
         if !check_path(&dir, true)? {

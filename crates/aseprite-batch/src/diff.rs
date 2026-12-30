@@ -21,7 +21,7 @@ pub(crate) fn diff_sprites(
     Ok((changed, bounds))
 }
 
-fn frame_canvas(
+pub(crate) fn frame_canvas(
     sprite: Option<&SpriteFile>,
     other: Option<&SpriteFile>,
     frame: usize,
@@ -35,7 +35,10 @@ fn frame_canvas(
     Ok(CanvasRgba::new_transparent(width, height))
 }
 
-fn diff_canvases(left: &CanvasRgba, right: &CanvasRgba) -> Result<(usize, Option<Rect>)> {
+pub(crate) fn diff_canvases(
+    left: &CanvasRgba,
+    right: &CanvasRgba,
+) -> Result<(usize, Option<Rect>)> {
     let (overlap, _, mut bounds) = compare_canvases(left, right, None)?;
     let mut changed = overlap;
     changed += count_extra(left, right.width, right.height, &mut bounds);

@@ -192,9 +192,10 @@ La tabla de paleta se resuelve por uso. En el ejemplo, el trabajo añade brillo 
 ## Volver a una versión anterior
 
 1. Llama a `list_snapshots` con el nombre del trabajo. Verifica las copias y devuelve `snapshots` en orden del más reciente al más antiguo. Cada identificador representa el estado **anterior** a la acción indicada. La consulta informa de cambios externos en `external_changes` y de una operación interrumpida en `pending`.
-2. Llama a `revert_snapshot` con el mismo `filename` y el `snapshot_id` elegido. La restauración se detiene si los archivos actuales difieren de la última versión confirmada o si falla una verificación.
-3. Si recuperar una ausencia implica retirar archivos, el servidor enumera los nombres. Solo tras autorizar esa retirada repite la solicitud con `confirm_removal` en `true`.
-4. El resultado identifica la versión recuperada en `restored_id` y la nueva copia para deshacer la restauración en `snapshot_id`. El Markdown anterior se restaura byte por byte. El historial de la restauración queda en el manifiesto.
+2. Para revisar un sprite y su gemelo, llama a `compare_snapshot` con el `filename` y el `snapshot_id` elegido. Devuelve las diferencias visibles por fotograma, duración, metadatos y campos del gemelo. `design_changed` también registra modificaciones del Markdown manual o del registro. La consulta no escribe archivos.
+3. Llama a `revert_snapshot` con el mismo `filename` y el `snapshot_id` elegido. La restauración se detiene si los archivos actuales difieren de la última versión confirmada o si falla una verificación.
+4. Si recuperar una ausencia implica retirar archivos, el servidor enumera los nombres. Solo tras autorizar esa retirada repite la solicitud con `confirm_removal` en `true`.
+5. El resultado identifica la versión recuperada en `restored_id` y la nueva copia para deshacer la restauración en `snapshot_id`. El Markdown anterior se restaura byte por byte. El historial de la restauración queda en el manifiesto.
 
 Los respaldos persisten en `.aseprite-backups/<nombre>/<id>/`. Se conservan 30 estados confirmados por trabajo de forma predeterminada. La variable `ASEPRITE_SNAPSHOT_LIMIT` admite ajustar ese límite. El mínimo efectivo es uno. Los maestros tienen un historial propio.
 

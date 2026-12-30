@@ -1,4 +1,7 @@
 //! Planificación y comprobación de toda la edición temporal.
+mod reorder;
+mod transfer;
+
 use crate::Result;
 use aseprite_design::Document;
 use aseprite_format::{
@@ -104,6 +107,8 @@ pub(super) struct Animation {
     slices: Vec<Slice>,
     slice_keys: Option<Vec<Vec<(usize, usize)>>>,
     reference_frame: Option<usize>,
+    reorder: Option<Box<reorder::Reorder>>,
+    transfer: Option<transfer::Transfer>,
 }
 
 fn unsigned(p: &Value, key: &str) -> Result<Option<usize>> {
@@ -332,6 +337,8 @@ impl Animation {
             slices: s.slices.clone(),
             slice_keys: None,
             reference_frame: None,
+            reorder: None,
+            transfer: None,
         }
     }
 
@@ -451,6 +458,10 @@ impl Animation {
                     if self.old_to_new[i].is_some() && self.old_to_new[from - 1].is_none()
                         || self.edits.contains_key(&(fi, li))
                         || self.edits.contains_key(&(from, li))
+                        || self
+                            .transfer
+                            .as_ref()
+                            .is_some_and(|t| t.get(fi, li).is_some() || t.get(from, li).is_some())
                     {
                         return Err(format!(
                             "Celda vinculada en '{}' entre los fotogramas {from} y {fi}",
@@ -478,6 +489,8 @@ pub(super) fn plan(
             | "set_frame_duration"
             | "duplicate_frames"
             | "copy_frames"
+            | "reorder_frames"
+            | "transfer_cels"
             | "set_tag"
             | "place_cel"
             | "offset_cels"
@@ -489,7 +502,7 @@ pub(super) fn plan(
     let args = p
         .as_object_mut()
         .ok_or("Se esperaban parámetros de animación")?;
-    for key in ["timeline", "tag_edit", "cel_edits"] {
+    for key in ["timeline", "tag_edit", "cel_edits", "transfer"] {
         args.remove(key);
     }
     let mut plan = Animation::new(s);
@@ -552,6 +565,12 @@ pub(super) fn plan(
             p["timeline"] = json!({"durations": plan.frames[n..].iter().map(|f| f.duration).collect::<Vec<_>>()});
         }
         "copy_frames" => copy_frames(s, p, &mut plan)?,
+        "reorder_frames" => {
+            plan.reorder = Some(Box::new(reorder::plan(s, doc, p, &mut plan)?));
+        }
+        "transfer_cels" => {
+            plan.transfer = Some(transfer::plan(s, p)?);
+        }
         "set_tag" => set_tag(s, p, &mut plan)?,
         "place_cel" if !p["bone_rotations"].is_null() => pose(s, doc, p, &mut plan)?,
         _ => edit_cels(s, tool, p, &mut plan)?,
@@ -1065,6 +1084,7 @@ impl Animation {
                         .range((fi, 0)..=(fi, usize::MAX))
                         .map(|(&(_, li), _)| li),
                 )
+                .chain(self.transfer.iter().flat_map(|t| t.layers(fi)))
                 .collect();
             if actual
                 .cels
@@ -1078,13 +1098,15 @@ impl Animation {
             }
             for li in layers {
                 let actual = cel(new, fi, li);
-                let valid = match self.edits.get(&(fi, li)) {
-                    Some(Some(e)) => match actual {
+                let transferred = self.transfer.as_ref().and_then(|t| t.get(fi, li));
+                let valid = match (self.edits.get(&(fi, li)), transferred) {
+                    (Some(Some(e)), _) => match actual {
                         Some(c) => self.verify_placement(old, li, e, c)?,
                         None => false,
                     },
-                    Some(None) => actual.is_none(),
-                    None => {
+                    (Some(None), _) => actual.is_none(),
+                    (None, Some(expected)) => actual == Some(expected),
+                    (None, None) => {
                         let prior = expected.base.and_then(|i| cel(old, i, li).map(|c| (i, c)));
                         match (prior, actual) {
                             (None, None) => true,
@@ -1120,6 +1142,9 @@ impl Animation {
             != (actual.x, actual.y, actual.opacity, actual.z_index)
         {
             return Ok(false);
+        }
+        if let Some(reorder) = &self.reorder {
+            return reorder.verify(old, i - 1, fi - 1, li, actual);
         }
         if fi > old.frames.len() {
             let (root, base) = source(old, i, li)?;
@@ -1243,13 +1268,26 @@ impl Animation {
         write_size(&mut out, 0)?;
         Ok(Cow::Owned(out))
     }
+
+    pub(super) fn execute_native(&self, input: &[u8]) -> Result<Option<Vec<u8>>> {
+        self.reorder
+            .as_ref()
+            .map(|reorder| reorder.execute(input, &self.tags))
+            .transpose()
+    }
+
+    pub(super) fn asset(&self) -> Option<&[u8]> {
+        self.transfer
+            .as_ref()
+            .map(|transfer| transfer.asset.as_slice())
+    }
 }
 
 fn u16_at(bytes: &[u8], at: usize) -> Result<u16> {
     Ok(u16::from_le_bytes(
         bytes
             .get(at..at + 2)
-            .ok_or("Dato de slice incompleto")?
+            .ok_or("Dato de sprite incompleto")?
             .try_into()?,
     ))
 }
@@ -1258,7 +1296,7 @@ fn u32_at(bytes: &[u8], at: usize) -> Result<u32> {
     Ok(u32::from_le_bytes(
         bytes
             .get(at..at + 4)
-            .ok_or("Dato de slice incompleto")?
+            .ok_or("Dato de sprite incompleto")?
             .try_into()?,
     ))
 }

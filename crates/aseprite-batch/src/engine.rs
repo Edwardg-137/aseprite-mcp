@@ -146,9 +146,17 @@ fn change(
         };
         let asset = match &area {
             Verification::Import(import) => Some(import.asset.as_slice()),
+            Verification::Animation(animation) => animation.asset(),
             _ => None,
         };
-        let (bytes, stdout) = execute(input.as_deref(), &script, asset)?;
+        let native = match (&area, input.as_deref()) {
+            (Verification::Animation(animation), Some(data)) => animation.execute_native(data)?,
+            _ => None,
+        };
+        let (bytes, stdout) = match native {
+            Some(bytes) => (bytes, String::new()),
+            None => execute(input.as_deref(), &script, asset)?,
+        };
         let new = SpriteFile::from_bytes(&bytes)?;
         if new.layers.is_empty() || new.frames.is_empty() {
             return Err("El resultado no contiene capas o fotogramas".into());
@@ -222,6 +230,16 @@ fn change(
 
 pub fn managed(path: &Path, tool: &str, p: Value) -> Result<Value> {
     let work = target(path)?;
+    if tool == "transfer_cels" {
+        let source = target(Path::new(
+            p["source_filename"]
+                .as_str()
+                .ok_or("Falta el sprite de origen")?,
+        ))?;
+        if source.dir == work.dir && source.sprite == work.sprite {
+            return Err("Origen y destino coinciden. Usa copy_frames para el mismo sprite".into());
+        }
+    }
     let _locks = lock(&[&work])?;
     let work = target(path)?;
     change(
@@ -324,6 +342,8 @@ fn plan(
         "layer_name",
         "group_name",
         "target_layer",
+        "source_filename",
+        "source_layer",
         "frame",
         "start_frame",
         "end_frame",
